@@ -1,0 +1,1657 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Is linking cards to test a hypothesis fun, and does it feel like you worked it out, in a case small enough for one board? -->
+<!-- Date: 2026-12-07 -->
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El revolt del Molí</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23070707%27/%3E%3Crect x=%274%27 y=%2714%27 width=%2724%27 height=%274%27 fill=%27%23d3140a%27/%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; touch-action: none; user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script src="config.js"></script>
+<script src="assets/fonts.js"></script>
+<script src="assets/textures.js"></script>
+<script src="art.js"></script>
+<script src="assets/photos.js"></script>
+<script src="assets/render3d.js"></script>
+<script src="assets/mapes.js"></script>
+<script src="depth.js"></script>
+<script src="theme.js"></script>
+<script src="cctv.js"></script>
+<script src="case.js"></script>
+<script src="tools.js"></script>
+<script src="menu.js"></script>
+<script src="save.js"></script>
+<script src="case-port.js"></script>
+<script src="port.js"></script>
+<script src="port-art.js"></script>
+<script src="map.js"></script>
+<script src="search.js"></script>
+<script src="travel.js"></script>
+<script src="taula.js"></script>
+<script src="music.js"></script>
+<script>
+'use strict';
+// El revolt del Molí: a one-board detective prototype. Cards arrive face down; reading them and
+// clicking their data opens sources; hypotheses are proven with 2-4 cards; the case clock is the score.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.x is CONFIG.x.value
+const STEP = 1 / 60;
+const W = 1280, H = 720;
+const PIXEL = false;
+const SERIF = "'Noir Sans', 'Helvetica Neue', Arial, sans-serif"; // reading text: the same face as the interface
+const MONO = "'Noir Type', 'Courier New', monospace";
+const SANS = "'Noir Sans', 'Helvetica Neue', Arial, sans-serif";
+const FONT = SERIF;
+const TITLE = 'El revolt del Molí';
+const CONTROLS = [
+  'Clic a una fitxa: girar-la i llegir-la',
+  'Clic a una dada subratllada: anotar-la a l\'expedient',
+  'Arrossegar fitxes a una hipòtesi, i «Comprovar»',
+  'Esc: tancar · F: carpetes · P: pausa · M: so',
+];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 };
+const CHEAP = params.get('render') === 'cheap';
+const C = CASE_ID === 'port' ? buildPortCase(window.CASE_PORT) : window.CASE; // CASE_ID: menu.js
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = [];
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+let ctx = canvas.getContext('2d'); // let: depth.js draws a camera figure on its own layer, then puts this back
+let scaleK = 1;
+function fit() {
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  scaleK = k;
+  const r = k * (devicePixelRatio || 1);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  canvas.style.width = Math.round(W * k) + 'px'; canvas.style.height = Math.round(H * k) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * k) / 2)) + 'px';
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+function text(s, x, y, size, c, align = 'center', font = FONT, weight = '') {
+  ctx.fillStyle = c; ctx.font = `${weight} ${size}px ${font}`; ctx.textAlign = align;
+  ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = p => 1 - Math.pow(1 - clamp(p, 0, 1), 3);
+
+// ---- Input ---------------------------------------------------------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code);
+addEventListener('keydown', e => {
+  startAudio();
+  if (e.metaKey || e.ctrlKey || e.altKey) return; // Cmd+R, Cmd+H... belong to the browser
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('blur', () => { down.clear(); inputQ.push({ t: 'cancel' }); });
+// Pointer: queued and handled on the step, against the zones the last frame drew.
+const inputQ = [];
+let mouse = { x: -1, y: -1 };
+function toLogical(e) { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width * W, y: (e.clientY - b.top) / b.height * H }; }
+canvas.addEventListener('pointerdown', e => { if (e.button !== 0) return; startAudio(); const p = toLogical(e); mouse = p; inputQ.push({ t: 'down', ...p }); canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse = p; inputQ.push({ t: 'move', ...p, held: e.buttons }); });
+canvas.addEventListener('pointercancel', () => inputQ.push({ t: 'cancel' }));
+canvas.addEventListener('pointerup', e => { if (e.button !== 0) return; const p = toLogical(e); mouse = p; inputQ.push({ t: 'up', ...p }); });
+
+// ---- Audio ---------------------------------------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  music.start();
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3, delay = 0, slide = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + delay, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.2, delay = 0, hp = 1200) {
+  if (!audio || muted) return;
+  const ac = audio.ac, n = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  let s = 77; for (let i = 0; i < n; i++) { s = (s * 16807) % 2147483647; d[i] = (s / 2147483647 * 2 - 1) * (1 - i / n); }
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = 'highpass'; f.frequency.value = hp; g.gain.value = vol;
+  src.buffer = b; src.connect(f).connect(g).connect(audio.out); src.start(ac.currentTime + delay);
+}
+const sfx = {
+  flip: () => { noise(0.08, 0.25, 0, 2500); tone(420, 0.05, 'triangle', 0.08); },
+  pin: () => { tone(1500, 0.03, 'square', 0.06); noise(0.03, 0.15, 0.01, 4000); },
+  note: () => { tone(160, 0.08, 'sine', 0.35); noise(0.05, 0.2, 0, 900); },
+  tick: () => { for (let i = 0; i < 5; i++) noise(0.02, 0.18, i * 0.06, 3000); },
+  stamp: () => { tone(80, 0.25, 'sine', 0.6, 0, -30); noise(0.12, 0.4, 0, 400); },
+  proven: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, 'triangle', 0.18, 0.15 + i * 0.09)); },
+  wrong: () => { tone(190, 0.32, 'sawtooth', 0.12, 0, -60); tone(140, 0.4, 'sawtooth', 0.08, 0.12, -40); },
+  click: () => tone(900, 0.03, 'triangle', 0.08),
+  end: ok => ok ? [392, 523, 659, 784].forEach((f, i) => tone(f, 0.6, 'triangle', 0.2, i * 0.16)) : [330, 262, 196].forEach((f, i) => tone(f, 0.6, 'sawtooth', 0.1, i * 0.22)),
+};
+
+// ---- Rich text: [[kind:value|label]] -----------------------------------------------------
+const UNLOCK = { persona: 1, lloc: 1, telefon: 1, matricula: 1 };
+function tokKey(kind, val) { return kind + ':' + (kind === 'matricula' ? val.replace(/\s/g, '') : val); }
+function parseRich(s) {
+  const out = [], re = /\[\[(\w+):([^|\]]+)(?:\|([^\]]+))?\]\]/g; let m, i = 0;
+  while ((m = re.exec(s))) {
+    if (m.index > i) out.push({ s: s.slice(i, m.index) });
+    out.push({ s: m[3] || m[2], tok: { kind: m[1], val: m[2], label: m[3] || m[2], key: tokKey(m[1], m[2]) } });
+    i = re.lastIndex;
+  }
+  if (i < s.length) out.push({ s: s.slice(i) });
+  return out;
+}
+const plain = s => parseRich(s).map(x => x.s).join('');
+const layoutCache = new Map();
+function layoutRich(s, maxW, size, font = SERIF, weight = '') {
+  const key = s + '|' + maxW + '|' + size + '|' + font + weight;
+  if (layoutCache.has(key)) return layoutCache.get(key);
+  ctx.font = `${weight} ${size}px ${font}`;
+  const units = [];
+  for (const seg of parseRich(s)) {
+    if (seg.tok) units.push({ s: seg.s, tok: seg.tok });
+    else for (const p of seg.s.split(/(\s+)/)) if (p) units.push({ s: p, sp: /^\s+$/.test(p) });
+  }
+  const lines = [[]]; let x = 0;
+  for (const u of units) {
+    if (u.sp) { if (x > 0) { const w = ctx.measureText(' ').width; lines[lines.length - 1].push({ s: ' ', sp: true, x, w }); x += w; } continue; }
+    ctx.font = `${u.tok ? 'bold' : weight} ${size}px ${font}`; // data is drawn bold, so measure it bold
+    const w = ctx.measureText(u.s).width; ctx.font = `${weight} ${size}px ${font}`;
+    if (x + w > maxW && x > 0) { const L = lines[lines.length - 1]; if (L.length && L[L.length - 1].sp) L.pop(); lines.push([]); x = 0; }
+    lines[lines.length - 1].push({ ...u, x, w }); x += w;
+  }
+  layoutCache.set(key, lines);
+  return lines;
+}
+// Draws laid-out rich text; tokens become click zones that note the data for this card.
+function drawRich(lines, x, y, lh, size, color, font = SERIF, cardId = null, maxLines = 99, weight = '') {
+  ctx.font = `${weight} ${size}px ${font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  lines.slice(0, maxLines).forEach((L, li) => {
+    const yy = y + li * lh + lh / 2;
+    L.forEach((u, ui) => {
+      let s = u.s;
+      if (li === maxLines - 1 && lines.length > maxLines && ui === L.length - 1) s += '…';
+      if (u.tok && cardId) {
+        const noted = notedOn(cardId, u.tok.key), unlock = UNLOCK[u.tok.kind];
+        const hov = mouse.x >= x + u.x && mouse.x <= x + u.x + u.w && Math.abs(mouse.y - yy) < lh / 2;
+        if (hov) { ctx.fillStyle = 'rgba(211,20,10,0.2)'; ctx.fillRect(x + u.x - 2, yy - lh / 2 + 2, u.w + 4, lh - 4); }
+        if (noted) { ctx.fillStyle = 'rgba(211,20,10,0.1)'; ctx.fillRect(x + u.x - 1, yy - lh / 2 + 3, u.w + 2, lh - 6); }
+        ctx.fillStyle = unlock ? '#a50f07' : INK;
+        ctx.font = `bold ${size}px ${font}`; ctx.fillText(s, x + u.x, yy);
+        ctx.strokeStyle = noted || unlock ? RED : INK; ctx.lineWidth = noted ? 2 : 1.4;
+        ctx.setLineDash(noted ? [] : [3, 2]); ctx.beginPath(); ctx.moveTo(x + u.x, yy + size * 0.6); ctx.lineTo(x + u.x + u.w, yy + size * 0.6); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = `${weight} ${size}px ${font}`;
+        zone({ x: x + u.x - 2, y: yy - lh / 2, w: u.w + 10, h: lh, click: () => noteToken(cardId, u.tok) });
+      } else { ctx.fillStyle = color; if (u.tok) ctx.font = `bold ${size}px ${font}`; ctx.fillText(s, x + u.x, yy); if (u.tok) ctx.font = `${weight} ${size}px ${font}`; }
+    });
+  });
+  return Math.min(lines.length, maxLines) * lh;
+}
+
+// ---- Zones: what the last frame drew that can be clicked, dragged onto or dropped on ------
+let zones = [];
+function zone(z) { zones.push(z); return z; }
+function zoneAt(x, y, pred = () => true) {
+  for (let i = zones.length - 1; i >= 0; i--) { const z = zones[i]; if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h && pred(z)) return z; }
+  return null;
+}
+
+// ---- Layout -----------------------------------------------------------------------------
+const TOP = 48;
+const BX = 12, BY = 58, BW = 918, BH = 650;         // the cork board
+const PX = 944, PY = 58, PW = 324, PH = 650;        // the folder on the right
+const CW = 164, CH = 100, COLS = 5, ROWS = 6, CELLW = 182, CELLH = 107;
+
+// ---- State ------------------------------------------------------------------------------
+let scene, state;
+const desk = { grain: [], cork: [] };
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  desk.grain = Array.from({ length: 70 }, () => ({ y: rng() * H, a: rng() * 0.06 + 0.02, w: rng() * 2 + 0.5, k: rng() * 6 }));
+  desk.cork = Array.from({ length: 900 }, () => ({ x: BX + rng() * BW, y: BY + rng() * BH, r: rng() * 1.6 + 0.4, d: rng() < 0.5 }));
+  state = {
+    t: 0, real: 0, caseMin: 0, shownMin: 0, score: 0, gained: '', questions: 0,
+    cards: [], gen: {}, deds: {},
+    known: new Set(C.inicials), notedBy: {}, opened: new Set(), paid: new Set(),
+    hyps: [], activeHyp: null, pieces: {}, reply: {},
+    tab: 'hyp', dots: { hyp: false, tools: false, file: false },
+    overlay: { kind: 'briefing' }, toasts: [], floaters: [], stamps: [],
+    obj: -1, hints: {}, hintsUsed: 0, wrong: 0, checks: 0, tutorial: 0,
+    accuse: { who: null, motive: null, pieces: [] }, acusat: false, ending: null, drag: null, ptr: null,
+    pendingStart: true,
+    boughtAt: -9, toolSeen: new Set(), toolNew: new Set(), moveOn: null, interview: {}, phone: { app: 'home', thread: 0, photo: 0, loadedAt: null }, cam: {}, camFlash: -9, lab: { tried: [], solved: false }, scrub: null, filedTip: false,
+    phones: {}, labs: {}, scroll: {}, at: null, totes: params.get('taula') === 'totes', inside: false, going: null, arrived: null, search: null,
+  };
+  for (const h of C.hipotesis) if (!h.apareix) addHyp(h.id, true);
+  enterObjective(0);
+}
+const known = k => state.known.has(k);
+const notedOn = (id, key) => !!(state.notedBy[id] && state.notedBy[id].has(key));
+const onBoard = id => state.cards.find(c => c.id === id);
+function def(id) { return C.cards[id] || state.gen[id] || (state.deds[id] && state.deds[id].def); }
+const hypDef = id => C.hipotesis.find(h => h.id === id);
+const objDef = i => C.objectius[i];
+
+// ---- Clock --------------------------------------------------------------------------------
+const DAYS = ['Dg', 'Dl', 'Dt', 'Dc', 'Dj', 'Dv', 'Ds'];
+function fmtClock(min) { // the day the case starts comes from the case; months count from 0
+  const t = new Date(Date.UTC(...(C.dia || [2026, 10, 8])) + Math.round(tune.case_start_hour * 60 + min) * 60000), two = n => String(n).padStart(2, '0');
+  return `${DAYS[t.getUTCDay()]} ${two(t.getUTCDate())}/${two(t.getUTCMonth() + 1)} · ${two(t.getUTCHours())}:${two(t.getUTCMinutes())}`;
+}
+function fmtDur(min) { min = Math.round(min); const h = Math.floor(min / 60), m = min % 60; return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`; }
+function fmtReal(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function pay(min, label) {
+  if (min <= 0) return;
+  state.caseMin += min;
+  state.floaters.push({ s: `+${fmtDur(min)} · ${label}`, t0: state.t });
+  sfx.tick();
+}
+function toast(s, kind = 'info') { state.toasts.push({ s, kind, t0: state.t }); if (state.toasts.length > 4) state.toasts.shift(); }
+
+// ---- Objectives and unlocks ----------------------------------------------------------------
+function objDone(i) {
+  const o = objDef(i);
+  return o.fet.every(el => (Array.isArray(el) ? el : [el]).some(k => k === '__acusat' ? state.acusat : !!state.deds[k]));
+}
+function enterObjective(i) {
+  state.obj = i;
+  for (let j = 0; j <= Math.min(i, C.objectius.length - 1); j++) for (const k of objDef(j).obre) {
+    if (!state.opened.has(k)) { state.opened.add(k); if (state.obj > 0) state.dots.tools = true; }
+  }
+  for (const h of C.hipotesis) if (h.apareix === objDef(i)?.id) addHyp(h.id);
+  // the question open in the panel is the one the objective is about, unless you are in the middle of another
+  const now = state.activeHyp;
+  if (!now || (!state.pieces[now].length && !forObjective(now))) state.activeHyp = pickHyp();
+}
+/** The open question that moves the current objective on; failing that, the first open one. */
+function pickHyp() { const open = state.hyps.filter(k => !answered(k)); return open.find(forObjective) || open[0] || null; }
+function updateObjectives() {
+  while (state.obj < C.objectius.length && objDone(state.obj)) {
+    const done = objDef(state.obj);
+    if (state.obj + 1 < C.objectius.length) {
+      toast(`Objectiu complert: ${done.titol}`, 'good');
+      enterObjective(state.obj + 1);
+      toast(`Nou objectiu: ${objDef(state.obj).titol}`, 'info');
+      if (objDef(state.obj).fet.includes('__acusat')) toast('Ja pots presentar l\'acusació (botó «Acusar»).', 'info');
+    } else { state.obj++; break; }
+  }
+}
+// Which objective will open a retained key, for the lock line
+function opensWith(k) { const o = C.objectius.find(o => o.obre.includes(k)); return o ? o.titol : ''; }
+function addHyp(id, silent) {
+  if (state.hyps.includes(id)) return;
+  state.hyps.push(id); state.pieces[id] = []; state.reply[id] = null;
+  if (!state.activeHyp || (!state.pieces[state.activeHyp].length && !forObjective(state.activeHyp) && forObjective(id))) state.activeHyp = id;
+  if (!silent) { state.dots.hyp = true; toast(`Nova hipòtesi: «${hypDef(id).nom}»`, 'info'); }
+}
+
+// ---- Cards on the board -----------------------------------------------------------------------
+// Where slot i sits. Past a full board the next layer sits a step lower (higher on the last row).
+function slotBase(i) {
+  const per = COLS * ROWS, layer = Math.floor(i / per), k = i % per, col = k % COLS, row = Math.floor(k / COLS);
+  return { x: BX + 9 + col * CELLW + layer * 10, y: BY + 10 + row * CELLH + layer * (row < ROWS - 1 ? 40 : -40) };
+}
+function slotPos(i) { const p = slotBase(i); return { x: p.x + (rng() - 0.5) * 10, y: p.y + (rng() - 0.5) * 6 }; }
+// taken by whatever card is there now, including one the player dragged
+function slotTaken(i) { const p = slotBase(i); return state.cards.some(c => { const q = c.home || c; return !offBoard(c) && Math.abs(q.x - p.x) < 60 && Math.abs(q.y - p.y) < 33; }); }
+function addCard(id, delay = 0, analysed = false) {
+  if (onBoard(id)) { toast(onBoard(id).trashed ? 'Aquesta fitxa és a la paperera.' : onBoard(id).filed ? "Aquesta fitxa ja és dins d'una deducció." : 'Aquesta fitxa ja és al tauler.'); return false; }
+  const order = Array.from({ length: COLS * ROWS * 2 }, (_, i) => i);
+  if (state.deds[id]) order.unshift(...order.splice(COLS * 3, COLS * 3)); // deductions gather in the lower half
+  const slot = order.find(i => !slotTaken(i)) ?? order.length - 1;
+  const p = slotPos(slot);
+  state.cards.push({ id, x: p.x, y: p.y, rot: (rng() * 2 - 1) * tune.card_tilt_deg * Math.PI / 180,
+    born: state.t + delay, landed: false, analysed, flipT: -9, nova: true });
+  for (const h of C.hipotesis) if (Array.isArray(h.apareix) && h.apareix.includes(id)) addHyp(h.id);
+  if (MAPA && state.tab === 'tools' && state.at) state.cards[state.cards.length - 1].lloc = state.at; // found there
+  return true;
+}
+function openReader(id) {
+  const c = onBoard(id);
+  if (c && !c.analysed) { c.analysed = true; c.flipT = state.t; sfx.flip(); }
+  state.overlay = { kind: 'reader', id, t0: state.t };
+  if (state.tutorial === 0) state.tutorial = 1;
+}
+function noteToken(cardId, tok) {
+  if (!state.notedBy[cardId]) state.notedBy[cardId] = new Set();
+  if (state.notedBy[cardId].has(tok.key)) return;
+  state.notedBy[cardId].add(tok.key); sfx.note();
+  if (state.tutorial === 1) state.tutorial = 2;
+  if (!UNLOCK[tok.kind]) return;
+  const fresh = !known(tok.key), before = MAPA && new Set(actions().map(a => a.id));
+  state.known.add(tok.key);
+  if (!fresh) return;
+  state.dots.file = true;
+  if (tok.kind === 'lloc' && !cameras().some(c => c.lloc === tok.val)) return toast(`Anotat a l'expedient: ${tok.label}.`);
+  const retained = (tok.kind === 'lloc' && !state.opened.has('cam:' + tok.val)) || (tok.kind === 'telefon' && !state.opened.has(tok.key));
+  if (retained) toast(`Anotat: ${tok.label}. Aquesta línia s'obrirà quan avancis en la investigació.`, 'info');
+  else { toast(`Anotat a l'expedient: ${tok.label}. ${MAPA ? whereNew(before) : 'Hi ha una eina nova.'}`, 'good'); state.dots.tools = true; }
+}
+
+// ---- Sources: every line of an interrogation, the phone or a recording can go to the board ---
+function hhmm(h) { const m = h.match(/(\d{2}:\d{2})$/); return m ? h.replace(m[1], `[[hora:${m[1]}]]`) : h; }
+// A case with an id of its own names its lines in full, so deductions can ask for any of them.
+const interrogId = (who, i) => C.id ? `gen:intg:${who}:${i}` : `int:${who}:${i}`;
+function interrogCard(who, i) {
+  const I = C.interrogatoris[who], L = I.linies[i];
+  const n = I.linies.slice(0, i + 1).filter(l => l.a).length;
+  const id = L.prova || interrogId(who, i);
+  if (!def(id)) state.gen[id] = L.nota
+    ? { tipus: 'document', font: `Interrogatori · ${I.nom}`, titol: `Interrogatori · ${I.qui} · nota`, text: L.nota }
+    : { tipus: 'declaracio', font: `Interrogatori · ${I.nom}`, titol: `Interrogatori · ${I.qui} · resposta ${n}`, text: `${I.qui}: «${L.rich || L.a}»` };
+  return id;
+}
+function phoneMsgCard(f, i) {
+  const [T] = phoneOpen(), F = T.fils[f], M = F.missatges[i], id = phoneMsgId(f, i);
+  if (!def(id)) state.gen[id] = { tipus: 'missatge', font: T.nom, titol: `${T.nom} · ${F.amb} · ${M.hora}`, text: `${T.nom} · ${F.amb} · ${hhmm(M.hora)} · ${M.de}: «${M.text}»` };
+  return id;
+}
+function phoneCallCard(i) {
+  const [T] = phoneOpen(), K = T.trucades[i], id = phoneCallId(i);
+  if (!def(id)) state.gen[id] = { tipus: 'registre', font: T.nom, titol: `${T.nom} · Trucada · ${K.hora}`, text: `${T.nom} · Trucades · ${hhmm(K.hora)} · ${K.dir} · ${K.amb}${K.num ? ` · [[dada:${K.num}]]` : ''} · ${K.durada}` };
+  return id;
+}
+function phonePhotoCard(i) {
+  const [T] = phoneOpen(), P = T.fotos[i], id = phonePhotoId(i);
+  if (!def(id)) state.gen[id] = { tipus: 'foto', font: T.nom, titol: `${T.nom} · ${T.galeria || 'Galeria'} · ${P.data}`, vinyeta: 'foto:' + P.foto, text: `${T.nom} · ${(T.galeria || 'galeria').toLowerCase()} · ${hhmm(P.data)} · «${P.text}»` };
+  return id;
+}
+function phoneContactCard(i) {
+  const [T] = phoneOpen(), [name, num] = T.contactes[i].split(' · '), id = `gen:tel:${T.clau}:c:${i}`;
+  if (!def(id)) state.gen[id] = { tipus: 'document', font: T.nom, titol: `${T.nom} · Contacte · ${name}`, text: `${T.nom} · contactes · ${name}${num ? ` · [[dada:${num}]]` : ''}` };
+  return id;
+}
+// What you pin from a tool you have just seen, so it lands face up, ready to use.
+function sendToBoard(id) { if (addCard(id, 0, true)) { sfx.pin(); toast(`Al tauler: ${def(id).titol}`, 'info'); } }
+
+// ---- Actions in the tray: each costs case time once; opening it again is free ----------------
+function persona(k) { return C.persones[k]; }
+// The cameras of a case, each with its recordings. The first case has just the one.
+const cameras = () => C.cameres || [{ lloc: 'benzinera', buscar: 'Buscar càmeres · benzinera', codi: C.camera.codi, nom: C.camera.nom,
+  gravacions: Object.keys(C.camera.gravacions).map(h => ({ id: h, hh: h, label: `Gravació · ${h}:00-${h}:59`, events: C.camera.gravacions[h] })) }];
+function recording(id) { for (const cam of cameras()) for (const r of cam.gravacions) if (r.id === id) return { ...r, cam }; }
+const phones = () => C.telefons || { ramon: C.telefon };
+function actions() {
+  const A = [];
+  for (const who of Object.keys(C.interrogatoris)) if (known('persona:' + who)) {
+    const waits = !!C.objectius.find(o => o.obre.includes('intg:' + who)) && !state.opened.has('intg:' + who);
+    const need = C.interrogatoris[who].requereix, noReason = !!need && need.length > 0 && !need.some(id => onBoard(id) || state.deds[id]) && !state.paid.has('intg:' + who);
+    A.push({ id: 'intg:' + who, icon: 'declaracio', label: `Interrogar ${persona(who).nom}`, cost: tune.interrogation_min, locked: waits || noReason, lockKey: 'intg:' + who,
+      why: noReason && !waits ? 'Encara no el pots citar: primer has de tenir alguna cosa que el lligui amb el cas.' : '',
+      run: () => { state.overlay = { kind: 'interrog', who, t0: state.t }; } });
+  }
+  for (const p of Object.keys(C.persones)) if (known('persona:' + p)) {
+    A.push({ id: 'fitxa:' + p, icon: 'document', label: `Fitxa policial · ${persona(p).nom}`, cost: tune.record_min,
+      run: first => { if (first) { addCard('fitxa:' + p); sfx.pin(); } openReader('fitxa:' + p); } });
+  }
+  for (const cam of cameras()) if (known('lloc:' + cam.lloc)) {
+    const search = 'cerca:' + cam.lloc;
+    A.push({ id: search, icon: 'foto', label: cam.buscar, cost: tune.camera_search_min,
+      locked: !state.opened.has('cam:' + cam.lloc), lockKey: 'cam:' + cam.lloc,
+      doneLabel: 'Fet', run: first => { if (first) { toast(`Càmera trobada: ${cam.codi} · ${cam.nom}. Pots revisar-ne les gravacions.`, 'good'); state.dots.tools = true; } else toast('Càmera ja localitzada: obre una de les gravacions de la llista.'); } });
+    if (state.paid.has(search)) for (const r of cam.gravacions)
+      A.push({ id: 'rec:' + r.id, icon: 'foto', label: r.label, cost: tune.recording_min,
+        run: () => { state.overlay = { kind: 'camera', h: r.id, t0: state.t }; } });
+  }
+  for (const k of state.known) if (k.startsWith('matricula:')) {
+    const v = k.slice(10), card = C.matricules[v], pretty = v.replace(/(\d{4})(\w+)/, '$1 $2');
+    if (card) A.push({ id: 'mat:' + v, icon: 'registre', label: `Consulta de matrícula · ${pretty}`, cost: tune.plate_min,
+      run: first => { if (first) { addCard(card); sfx.pin(); } openReader(card); } });
+  }
+  for (const [k, T] of Object.entries(phones())) if (known('telefon:' + k)) A.push({ id: 'tel:' + k, icon: 'missatge', label: `Volcat del ${T.nom.replace(/^./, c => c.toLowerCase())}`, cost: tune.phone_min,
+    locked: !state.opened.has('telefon:' + k), lockKey: 'telefon:' + k, run: () => { state.overlay = { kind: 'phone', tel: k, t0: state.t }; } });
+  // a case with a lot to analyse can keep the lab shut until an objective opens it
+  const labShut = C.objectius.some(o => o.obre.includes('lab')) && !state.opened.has('lab');
+  if (!labShut) for (const [src, out] of Object.entries(C.laboratori)) { const c = onBoard(src); if (c && c.analysed && def(src).mostra)
+    A.push({ id: 'lab:' + src, icon: 'laboratori', label: `Laboratori · ${def(src).titol}`, cost: tune.lab_min,
+      run: () => { if (onBoard(out)) openReader(out); else state.overlay = { kind: 'lab', sample: src, t0: state.t }; } }); }
+  if (C.eines) A.push(...C.eines()); // tools only this case has
+  return A;
+}
+function doAction(a) {
+  if (a.locked) { toast(a.why || `Encara no: s'obrirà amb l'objectiu «${opensWith(a.lockKey)}».`); sfx.click(); return; }
+  const first = !state.paid.has(a.id);
+  if (first && state.t - state.boughtAt < 0.4) return; // the second half of a double click
+  if (first) { state.boughtAt = state.t; state.paid.add(a.id); pay(a.cost, a.label); }
+  else sfx.click();
+  a.run(first);
+}
+
+// ---- Proving: hypothesis + pieces (the MVP's R4.8) ----------------------------------------
+function expand(id, acc = new Set()) { if (acc.has(id)) return acc; acc.add(id); if (C.formaPart && C.formaPart[id]) acc.add(C.formaPart[id]); const d = state.deds[id]; if (d) d.pieces.forEach(p => expand(p, acc)); return acc; }
+function viasOf(c) { return c.vies ? c.vies.map((v, i) => ({ ...v, conn: c, vi: i })) : [{ ...c, conn: c, vi: 0 }]; }
+function evalVia(v, P) {
+  const ex = P.map(p => expand(p));
+  const filled = v.peces.map(s => ex.some(e => s.alt.some(a => e.has(a))));
+  const all = new Set([...v.peces.flatMap(s => s.alt), ...(v.opcionals || [])]);
+  const irrelevant = P.filter((p, i) => ![...ex[i]].some(x => all.has(x)));
+  return { filled, n: filled.filter(Boolean).length, all: filled.every(Boolean), irrelevant };
+}
+// Says where the missing piece is: inside a deduction you already have, or behind another question.
+function whereToProve(slot) {
+  if (slot.alt.some(a => !state.deds[a] && onBoard(a) && !onBoard(a).filed && !onBoard(a).trashed)) return '';
+  const holder = Object.keys(state.deds).find(d => slot.alt.some(a => expand(d).has(a)));
+  if (holder) { const t = state.deds[holder].def.titol; return ` Ja ho tens: arrossega aquí la deducció «${t.length > 52 ? t.slice(0, 50).trim() + '…' : t}».`; }
+  const conns = slot.alt.map(a => C.connexions.find(c => c.id === a));
+  if (conns.some(c => !c) || !state.hyps.includes(conns[0].hipotesi)) return '';
+  return ` Demostra-ho abans a «${hypDef(conns[0].hipotesi).nom}» i porta aquí la deducció.`;
+}
+function checkHyp(h) {
+  const P = state.pieces[h], prev = state.reply[h];
+  if (prev && state.t - prev.t0 < 0.6) return; // a double click is one try
+  state.checks++; if (state.tutorial === 2) state.tutorial = 3;
+  if (P.length < tune.min_pieces) { state.reply[h] = { s: `Posa-hi com a mínim ${tune.min_pieces} fitxes.`, kind: 'info', t0: state.t }; sfx.click(); return; }
+  let already = false, best = null;
+  for (const c of C.connexions.filter(c => c.hipotesi === h)) for (const v of viasOf(c)) {
+    const r = evalVia(v, P);
+    if (r.all && !r.irrelevant.length) { if (!state.deds[c.id]) return prove(c, v, P, h); already = true; }
+    if (!best || r.n - r.irrelevant.length * 0.5 > best.r.n - best.r.irrelevant.length * 0.5) best = { v, r };
+  }
+  if (already) { state.reply[h] = { s: 'Això ja ho tens demostrat.', kind: 'info', t0: state.t }; sfx.click(); return; }
+  let msg;
+  const other = C.connexions.some(c => c.hipotesi !== h && !state.deds[c.id] && viasOf(c).some(v => { const r = evalVia(v, P); return r.all && !r.irrelevant.length; }));
+  if (best && best.r.all && best.r.irrelevant.length) msg = 'Alguna d\'aquestes fitxes no hi té a veure.';
+  else if (best && best.r.n > 0 && !best.r.irrelevant.length) { const slot = best.v.peces[best.r.filled.indexOf(false)]; msg = `Vas bé, però hi falta: ${slot.falta}.${whereToProve(slot)}`; }
+  else if (other) msg = 'Aquestes fitxes demostren una altra cosa.';
+  else if (best && best.r.n > 0) msg = 'Alguna d\'aquestes fitxes no hi té a veure.';
+  else msg = 'Aquestes fitxes no demostren això.';
+  state.wrong++; pay(tune.wrong_attempt_min, 'intent fallit'); sfx.wrong();
+  state.reply[h] = { s: msg, kind: 'bad', t0: state.t };
+}
+function prove(c, v, P, h) {
+  const amb = v.textAmb || {};
+  const extra = P.filter(p => amb[p]).map(p => amb[p]);
+  const d = { tipus: 'deduccio', font: `Deducció · ${hypDef(h).nom}`, titol: v.titol || c.titol, text: [v.text || c.text, ...extra].join(' '), nivell: c.nivell, pistaFalsa: !!c.pistaFalsa };
+  state.deds[c.id] = { def: d, pieces: [...P], t: state.t, hyp: h };
+  addCard(c.id, 0, true);
+  const card = onBoard(c.id); card.flipT = -9;
+  const needed = new Set(v.peces.map(s => P.find(p => s.alt.some(a => expand(p).has(a))))); // one per gap; extras stay on the board
+  for (const p of P) { const pc = onBoard(p); if (pc) delete pc.trashed; if (pc && needed.has(p) && !state.deds[p] && !pc.filed) pc.filed = { at: state.t + tune.file_delay_s, into: c.id }; }
+  if (!state.filedTip && P.some(p => !state.deds[p])) { state.filedTip = true; toast("Les proves que has fet servir s'arxiven dins la deducció. Obre-la per veure-les."); }
+  state.stamps.push({ id: c.id, t0: state.t + tune.card_drop_s * 0.8 });
+  state.pieces[h] = [];
+  state.moveOn = { h, at: state.t + tune.resolve_s }; // then the question files itself under «Resoltes»
+  state.reply[h] = { s: `DEMOSTRAT · ${d.titol}`, kind: 'good', t0: state.t };
+  sfx.stamp(); sfx.proven();
+  events.push({ type: 'proven', id: c.id });
+  for (const key of [].concat(c.desbloqueja || [])) if (!known(key)) {
+    state.known.add(key); state.dots.file = true; state.dots.tools = true;
+    const who = key.startsWith('persona:') && C.persones[key.slice(8)];
+    toast(who ? `Nova persona a l'expedient: ${who.nom}.` : "Hi ha una línia d'investigació nova.", 'good');
+  }
+  updateObjectives();
+}
+function addPiece(h, id) {
+  if (!state.hyps.includes(h)) return;
+  const c = onBoard(id);
+  if (!c) return;
+  if (exhausted(h)) { toast('Aquesta pregunta ja està resolta.'); return; }
+  if (!c.analysed) { toast('Gira-la i llegeix-la primer.'); return; }
+  const P = state.pieces[h];
+  if (P.includes(id)) { toast('Aquesta fitxa ja és a la hipòtesi.'); return; }
+  if (P.length >= tune.max_pieces) { toast(`Una hipòtesi admet com a màxim ${tune.max_pieces} fitxes.`); return; }
+  P.push(id); state.reply[h] = null; sfx.pin();
+}
+
+// ---- The bin: clear away what leads nowhere ------------------------------------------------
+// Why a card cannot be thrown away yet, or null. A card is still needed while some question you
+// have not proven has a gap that only it can fill; it also stays while it holds data to note.
+function stillNeeded(id) {
+  const d = def(id);
+  const unnoted = parseRich(d.text).some(s => s.tok && UNLOCK[s.tok.kind] && !known(tokKey(s.tok.kind, s.tok.val)));
+  if (unnoted) return 'Compte: aquesta fitxa encara té dades per anotar.';
+  const others = state.cards.filter(c => c.id !== id && !c.trashed && !c.filed).map(c => expand(c.id));
+  const covered = slot => others.some(have => slot.alt.some(a => have.has(a)));
+  const needed = C.connexions.some(c => !state.deds[c.id] && viasOf(c).some(v => v.peces.some(s => s.alt.includes(id) && !covered(s))));
+  return needed ? 'Compte: aquesta fitxa encara et farà falta.' : null;
+}
+const canBin = c => !!c && !c.trashed && !c.filed && !state.deds[c.id];
+function binCard(id) {
+  const c = onBoard(id);
+  if (!c || c.trashed) return;
+  if (state.deds[id]) { toast('Les deduccions no es llencen: són el que ja has demostrat.'); return; }
+  if (c.filed) return;
+  if (!c.analysed) { toast('Gira-la i llegeix-la primer.'); return; }
+  const why = stillNeeded(id);
+  if (why) { // said next to the button when the card is open, as a message when it was dropped
+    if (state.overlay && state.overlay.id === id) state.overlay.warn = why; else toast(why, 'warn');
+    sfx.wrong(); return;
+  }
+  c.trashed = true; state.overlay = null;
+  for (const h of Object.keys(state.pieces)) state.pieces[h] = state.pieces[h].filter(p => p !== id);
+  state.accuse.pieces = state.accuse.pieces.filter(p => p !== id);
+  sfx.flip(); toast('A la paperera. La pots recuperar quan vulguis.');
+}
+function restoreCard(id) {
+  const c = onBoard(id);
+  if (!c || !c.trashed) return;
+  if (slotTaken0(c)) { // something else sits there now: find it another place
+    const free = Array.from({ length: COLS * ROWS * 2 }, (_, i) => i).find(i => !slotTaken(i));
+    if (free !== undefined) Object.assign(c, slotBase(free));
+  }
+  delete c.trashed; sfx.pin();
+}
+const slotTaken0 = c => state.cards.some(k => k !== c && !offBoard(k) && Math.abs(k.x - c.x) < 60 && Math.abs(k.y - c.y) < 33);
+const binned = () => state.cards.filter(c => c.trashed);
+
+// ---- Accusation ------------------------------------------------------------------------------
+function addProof(id) {
+  const a = state.accuse, c = onBoard(id);
+  if (!c) return;
+  if (!c.analysed) return toast('Gira-la i llegeix-la primer.');
+  if (a.pieces.includes(id)) return toast("Aquesta fitxa ja és a l'acusació.");
+  if (a.pieces.length >= tune.max_accuse_pieces) return toast(`L'acusació admet com a màxim ${tune.max_accuse_pieces} proves.`);
+  a.pieces.push(id); sfx.pin();
+}
+function accuseReady() { return state.obj >= C.objectius.findIndex(o => o.fet.includes('__acusat')); }
+function submitAccusation() {
+  const a = state.accuse, A = C.acusacio;
+  if (!a.who || !a.motive || !a.pieces.length) { toast('Tria qui, per què i com a mínim una fitxa.'); return; }
+  const ex = new Set(a.pieces.flatMap(p => [...expand(p)]));
+  let kind;
+  if (a.who !== A.culpable) kind = A.parcial && A.parcial.includes(a.who) ? 'parcial' : 'incorrecte';
+  else if (a.motive === A.motiu && A.provesMotiu.some(x => ex.has(x)) && A.provesVincle.some(x => ex.has(x))) kind = 'correcte';
+  else kind = 'feble';
+  state.acusat = true; state.ending = kind; updateObjectives();
+  const hours = state.caseMin / 60, ref = tune.reference_hours + travelAllowance();
+  state.score = kind === 'correcte' ? Math.max(100, Math.round(1000 - Math.max(0, hours - ref) * tune.hour_points - state.wrong * 15 - state.hintsUsed * 25 - state.questions * tune.question_points)) : 0;
+  state.stars = kind !== 'correcte' ? 0 : hours <= tune.reference_hours * 0.7 + travelAllowance() ? 3 : hours <= ref ? 2 : 1;
+  state.gained = C.finals[kind].tag;
+  events.push({ type: 'ending', kind });
+  sfx.end(kind === 'correcte'); sfx.stamp();
+  state.endT = state.t; scene = 'results';
+  playing = false; if (kind === 'correcte') solvedStars = Math.max(solvedStars || 0, state.stars);
+}
+
+// ---- Hints --------------------------------------------------------------------------------
+function useHint() {
+  const o = objDef(Math.min(state.obj, C.objectius.length - 1));
+  const n = state.hints[o.id] || 0;
+  if (n < o.pistes.length) { state.hints[o.id] = n + 1; state.hintsUsed++; pay(tune.hint_min, 'pista'); }
+  state.overlay = { kind: 'hint', o: o.id, t0: state.t };
+}
+
+// ================================================================================
+// Drawing: figures, icons, vignettes
+// ================================================================================
+function checkMark(x, y, s, c) { ctx.strokeStyle = c; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y + s * 0.55); ctx.lineTo(x + s * 0.38, y + s * 0.9); ctx.lineTo(x + s, y); ctx.stroke(); ctx.lineCap = 'butt'; }
+function plusMark(x, y, s, c) { ctx.strokeStyle = c; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.moveTo(x, y - s); ctx.lineTo(x, y + s); ctx.stroke(); }
+function crossMark(x, y, s, c) { ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - s, y - s); ctx.lineTo(x + s, y + s); ctx.moveTo(x + s, y - s); ctx.lineTo(x - s, y + s); ctx.stroke(); }
+function lockIcon(x, y, s, c) {
+  ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = s * 0.16;
+  ctx.beginPath(); ctx.arc(x, y - s * 0.15, s * 0.32, Math.PI, 0); ctx.stroke();
+  rr(x - s * 0.48, y - s * 0.15, s * 0.96, s * 0.7, s * 0.1); ctx.fill();
+  ctx.fillStyle = '#e8e5de'; ctx.fillRect(x - s * 0.06, y + s * 0.02, s * 0.12, s * 0.26);
+}
+function pushpin(x, y, col = PAPER, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.arc(3, 3, 7, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -1, 7, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+}
+function star(x, y, r, filled) {
+  ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr2 = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); } ctx.closePath();
+  ctx.fillStyle = filled ? RED : 'rgba(0,0,0,0.12)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function speaker(x, y, s, on, c) {
+  ctx.fillStyle = c; ctx.strokeStyle = c; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - s, y - s * 0.35); ctx.lineTo(x - s * 0.45, y - s * 0.35); ctx.lineTo(x + s * 0.1, y - s * 0.85); ctx.lineTo(x + s * 0.1, y + s * 0.85); ctx.lineTo(x - s * 0.45, y + s * 0.35); ctx.lineTo(x - s, y + s * 0.35); ctx.fill();
+  if (on) { ctx.beginPath(); ctx.arc(x + s * 0.2, y, s * 0.5, -0.8, 0.8); ctx.stroke(); ctx.beginPath(); ctx.arc(x + s * 0.2, y, s * 0.85, -0.8, 0.8); ctx.stroke(); }
+  else crossMark(x + s * 0.65, y, s * 0.3, c);
+}
+const TYPE = {
+  objecte: { nom: 'OBJECTE', col: '#070707' }, document: { nom: 'DOCUMENT', col: '#070707' }, foto: { nom: 'IMATGE', col: '#070707' },
+  missatge: { nom: 'MISSATGE', col: '#070707' }, declaracio: { nom: 'DECLARACIÓ', col: '#070707' }, registre: { nom: 'REGISTRE', col: '#070707' },
+  laboratori: { nom: 'LABORATORI', col: '#070707' }, deduccio: { nom: 'DEDUCCIÓ', col: '#070707' },
+};
+function typeIcon(t, x, y, s, c) {
+  ctx.save(); ctx.translate(x, y); ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = Math.max(1.2, s * 0.09); ctx.lineJoin = 'round';
+  const k = s / 2;
+  if (t === 'objecte') { // evidence bag with a zip and a label
+    rr(-k * 0.8, -k * 0.8, k * 1.6, k * 1.7, k * 0.15); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-k * 0.8, -k * 0.5); ctx.lineTo(k * 0.8, -k * 0.5); ctx.stroke();
+    ctx.fillRect(-k * 0.45, -k * 0.1, k * 0.9, k * 0.45);
+  } else if (t === 'document') {
+    ctx.beginPath(); ctx.moveTo(-k * 0.7, -k); ctx.lineTo(k * 0.35, -k); ctx.lineTo(k * 0.7, -k * 0.65); ctx.lineTo(k * 0.7, k); ctx.lineTo(-k * 0.7, k); ctx.closePath(); ctx.stroke();
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(-k * 0.45, -k * 0.4 + i * k * 0.38); ctx.lineTo(k * 0.45, -k * 0.4 + i * k * 0.38); ctx.stroke(); }
+  } else if (t === 'foto') { // a camera body and lens
+    rr(-k, -k * 0.55, k * 2, k * 1.4, k * 0.2); ctx.stroke(); ctx.fillRect(-k * 0.5, -k * 0.8, k * 0.6, k * 0.25);
+    ctx.beginPath(); ctx.arc(0, k * 0.15, k * 0.45, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(0, k * 0.15, k * 0.18, 0, 7); ctx.fill();
+  } else if (t === 'missatge') { // speech bubble with lines
+    rr(-k, -k * 0.75, k * 2, k * 1.3, k * 0.35); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-k * 0.4, k * 0.55); ctx.lineTo(-k * 0.7, k); ctx.lineTo(0, k * 0.55); ctx.stroke();
+    for (let i = 0; i < 2; i++) { ctx.beginPath(); ctx.moveTo(-k * 0.6, -k * 0.35 + i * k * 0.45); ctx.lineTo(k * 0.6, -k * 0.35 + i * k * 0.45); ctx.stroke(); }
+  } else if (t === 'declaracio') { // a desk microphone
+    rr(-k * 0.3, -k, k * 0.6, k * 1.1, k * 0.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -k * 0.15, k * 0.6, 0.15, Math.PI - 0.15); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, k * 0.45); ctx.lineTo(0, k * 0.85); ctx.moveTo(-k * 0.5, k * 0.9); ctx.lineTo(k * 0.5, k * 0.9); ctx.stroke();
+  } else if (t === 'registre') { // folder with a tab
+    ctx.beginPath(); ctx.moveTo(-k, -k * 0.6); ctx.lineTo(-k * 0.3, -k * 0.6); ctx.lineTo(-k * 0.1, -k * 0.35); ctx.lineTo(k, -k * 0.35); ctx.lineTo(k, k * 0.8); ctx.lineTo(-k, k * 0.8); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-k, -k * 0.1); ctx.lineTo(k, -k * 0.1); ctx.stroke();
+  } else if (t === 'laboratori') { // erlenmeyer flask
+    ctx.beginPath(); ctx.moveTo(-k * 0.25, -k); ctx.lineTo(-k * 0.25, -k * 0.3); ctx.lineTo(-k * 0.85, k * 0.85); ctx.lineTo(k * 0.85, k * 0.85); ctx.lineTo(k * 0.25, -k * 0.3); ctx.lineTo(k * 0.25, -k); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-k * 0.6, k * 0.35); ctx.lineTo(k * 0.6, k * 0.35); ctx.lineTo(k * 0.85, k * 0.85); ctx.lineTo(-k * 0.85, k * 0.85); ctx.closePath(); ctx.fill();
+  } else if (t === 'deduccio') { // two pins and a string
+    ctx.beginPath(); ctx.moveTo(-k * 0.7, -k * 0.5); ctx.quadraticCurveTo(0, k * 0.6, k * 0.7, -k * 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-k * 0.7, -k * 0.55, k * 0.25, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(k * 0.7, -k * 0.25, k * 0.25, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// --- Figures for the camera stills (side view; origin on the ground at the middle; dir 1 faces right) ---
+const FIG = {
+  chr(x, y, L, dir, lights = 2, col = '#cfcfcf') { // Toyota C-HR: low crossover, steep coupe roof
+    ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1);
+    const top = -L * 0.32;
+    beam(L, lights, top);
+    ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(-L * 0.5, -L * 0.1); ctx.lineTo(-L * 0.5, top + L * 0.02); ctx.lineTo(-L * 0.36, top - L * 0.02);
+    ctx.lineTo(-L * 0.22, top - L * 0.17); ctx.lineTo(L * 0.08, top - L * 0.19); ctx.lineTo(L * 0.27, top - L * 0.01);
+    ctx.lineTo(L * 0.48, top + L * 0.04); ctx.lineTo(L * 0.5, -L * 0.1); ctx.closePath(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = L * 0.022; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.fillStyle = '#181818'; ctx.beginPath(); ctx.moveTo(-L * 0.3, top - L * 0.02); ctx.lineTo(-L * 0.2, top - L * 0.14); ctx.lineTo(L * 0.07, top - L * 0.16); ctx.lineTo(L * 0.22, top - L * 0.02); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = L * 0.015; ctx.beginPath(); ctx.moveTo(-L * 0.06, top - L * 0.16); ctx.lineTo(-L * 0.06, top - L * 0.02); ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(-L * 0.5, -L * 0.13, L, L * 0.03);
+    lamps(L, lights, top); wheel(-L * 0.3, -L * 0.08, L * 0.1); wheel(L * 0.31, -L * 0.08, L * 0.1);
+    ctx.restore();
+  },
+  rav4(x, y, L, dir, col = '#d4d4d4') { // Toyota RAV4: tall, boxy, roof rails
+    ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1);
+    const top = -L * 0.36;
+    ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(-L * 0.5, -L * 0.1); ctx.lineTo(-L * 0.5, top - L * 0.18); ctx.lineTo(-L * 0.45, top - L * 0.24); ctx.lineTo(L * 0.16, top - L * 0.24);
+    ctx.lineTo(L * 0.3, top - L * 0.02); ctx.lineTo(L * 0.49, top + L * 0.03); ctx.lineTo(L * 0.5, -L * 0.1); ctx.closePath(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = L * 0.022; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.fillStyle = '#181818'; ctx.fillRect(-L * 0.44, top - L * 0.19, L * 0.25, L * 0.14); ctx.beginPath(); ctx.moveTo(-L * 0.15, top - L * 0.19); ctx.lineTo(L * 0.13, top - L * 0.19); ctx.lineTo(L * 0.24, top - L * 0.05); ctx.lineTo(-L * 0.15, top - L * 0.05); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#333333'; ctx.lineWidth = L * 0.02; ctx.beginPath(); ctx.moveTo(-L * 0.42, top - L * 0.27); ctx.lineTo(L * 0.1, top - L * 0.27); ctx.stroke();
+    ctx.fillStyle = '#333333'; ctx.fillRect(-L * 0.5, -L * 0.16, L, L * 0.05);
+    wheel(-L * 0.3, -L * 0.09, L * 0.11); wheel(L * 0.31, -L * 0.09, L * 0.11);
+    ctx.restore();
+  },
+  van(x, y, L, dir) { // delivery truck: cab and a box
+    ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1);
+    beam(L * 0.9, 2, -L * 0.28, L * 0.5);
+    ctx.fillStyle = '#f9f9f9'; ctx.fillRect(-L * 0.5, -L * 0.6, L * 0.68, L * 0.5);
+    ctx.fillStyle = '#d8d8d8'; ctx.beginPath(); ctx.moveTo(L * 0.2, -L * 0.1); ctx.lineTo(L * 0.2, -L * 0.45); ctx.lineTo(L * 0.38, -L * 0.45); ctx.lineTo(L * 0.5, -L * 0.28); ctx.lineTo(L * 0.5, -L * 0.1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#181818'; ctx.beginPath(); ctx.moveTo(L * 0.25, -L * 0.28); ctx.lineTo(L * 0.25, -L * 0.41); ctx.lineTo(L * 0.36, -L * 0.41); ctx.lineTo(L * 0.45, -L * 0.28); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#a3a3a3'; ctx.lineWidth = 1; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(-L * 0.5 + i * L * 0.17, -L * 0.58); ctx.lineTo(-L * 0.5 + i * L * 0.17, -L * 0.12); ctx.stroke(); }
+    wheel(-L * 0.32, -L * 0.08, L * 0.09); wheel(-L * 0.15, -L * 0.08, L * 0.09); wheel(L * 0.33, -L * 0.08, L * 0.09);
+    ctx.restore();
+  },
+  cyclist(x, y, s, dir, jersey = '#f2c200') { // road bike and a rider in a jersey and helmet
+    ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1);
+    ctx.strokeStyle = '#080808'; ctx.lineWidth = s * 0.05;
+    ctx.beginPath(); ctx.arc(-s * 0.38, -s * 0.22, s * 0.22, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(s * 0.38, -s * 0.22, s * 0.22, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#d3140a'; ctx.lineWidth = s * 0.045; ctx.beginPath();
+    ctx.moveTo(-s * 0.38, -s * 0.22); ctx.lineTo(-s * 0.05, -s * 0.22); ctx.lineTo(s * 0.25, -s * 0.52); ctx.lineTo(-s * 0.12, -s * 0.52); ctx.closePath();
+    ctx.moveTo(-s * 0.05, -s * 0.22); ctx.lineTo(-s * 0.15, -s * 0.62); ctx.moveTo(s * 0.25, -s * 0.52); ctx.lineTo(s * 0.38, -s * 0.22); ctx.moveTo(s * 0.25, -s * 0.52); ctx.lineTo(s * 0.27, -s * 0.62); ctx.stroke();
+    ctx.strokeStyle = '#171717'; ctx.lineWidth = s * 0.07; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-s * 0.14, -s * 0.66); ctx.lineTo(s * 0.02, -s * 0.45); ctx.lineTo(-s * 0.02, -s * 0.24); ctx.stroke();
+    ctx.strokeStyle = jersey; ctx.lineWidth = s * 0.1; ctx.beginPath(); ctx.moveTo(-s * 0.14, -s * 0.68); ctx.lineTo(s * 0.17, -s * 0.85); ctx.stroke();
+    ctx.lineWidth = s * 0.05; ctx.beginPath(); ctx.moveTo(s * 0.12, -s * 0.83); ctx.lineTo(s * 0.28, -s * 0.64); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.fillStyle = '#f7f7f7'; ctx.beginPath(); ctx.arc(s * 0.27, -s * 0.94, s * 0.075, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(s * 0.24, -s * 0.98, s * 0.11, s * 0.065, -0.3, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#d3140a'; ctx.fillRect(-s * 0.22, -s * 0.62, s * 0.06, s * 0.04);
+    const g = ctx.createRadialGradient(-s * 0.2, -s * 0.6, 0, -s * 0.2, -s * 0.6, s * 0.2); g.addColorStop(0, 'rgba(255,70,50,0.6)'); g.addColorStop(1, 'rgba(255,70,50,0)');
+    ctx.fillStyle = g; ctx.fillRect(-s * 0.4, -s * 0.8, s * 0.4, s * 0.4);
+    ctx.restore();
+  },
+  person(x, y, s, coat = '#454545', cap = null, vest = false) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = s * 0.12; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-s * 0.06, -s * 0.45); ctx.lineTo(-s * 0.12, 0); ctx.moveTo(s * 0.06, -s * 0.45); ctx.lineTo(s * 0.1, 0); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.fillStyle = coat; rr(-s * 0.17, -s * 0.85, s * 0.34, s * 0.45, s * 0.08); ctx.fill();
+    if (vest) { ctx.fillStyle = '#ffffff'; ctx.fillRect(-s * 0.17, -s * 0.66, s * 0.34, s * 0.05); ctx.fillRect(-s * 0.17, -s * 0.55, s * 0.34, s * 0.05); }
+    ctx.fillStyle = '#e1e1e1'; ctx.beginPath(); ctx.arc(0, -s * 0.96, s * 0.1, 0, 7); ctx.fill();
+    if (cap) { ctx.fillStyle = cap; ctx.beginPath(); ctx.ellipse(0, -s * 1.02, s * 0.11, s * 0.06, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(0, -s * 1.03, s * 0.17, s * 0.03); }
+    ctx.restore();
+  },
+  dog(x, y, s, dir) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1); ctx.fillStyle = '#212121';
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.3, s * 0.3, s * 0.12, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(s * 0.32, -s * 0.45, s * 0.12, s * 0.09, -0.4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(s * 0.4, -s * 0.5); ctx.lineTo(s * 0.5, -s * 0.44); ctx.lineTo(s * 0.4, -s * 0.4); ctx.fill();
+    ctx.strokeStyle = '#212121'; ctx.lineWidth = s * 0.06;
+    ctx.beginPath(); [-0.2, -0.1, 0.15, 0.22].forEach(k => { ctx.moveTo(s * k, -s * 0.25); ctx.lineTo(s * k, 0); }); ctx.moveTo(-s * 0.28, -s * 0.32); ctx.lineTo(-s * 0.42, -s * 0.48); ctx.stroke();
+    ctx.restore();
+  },
+};
+function wheel(x, y, r) { ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.fillStyle = '#919191'; ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0, 7); ctx.fill(); }
+function lamps(L, lights, top) {
+  const lx = L * 0.47, ly = top + L * 0.07;
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(lx, ly, L * 0.03, L * 0.018, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = lights >= 2 ? '#ffffff' : '#000000'; ctx.beginPath(); ctx.ellipse(lx - L * 0.035, ly + L * 0.01, L * 0.022, L * 0.014, 0, 0, 7); ctx.fill();
+  if (lights < 2) { ctx.strokeStyle = '#7a7a7a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(lx - L * 0.055, ly); ctx.lineTo(lx - L * 0.015, ly + L * 0.02); ctx.stroke(); }
+}
+function beam(L, lights, top, len = L * 0.9) {
+  const g = ctx.createLinearGradient(L * 0.48, 0, L * 0.48 + len, 0);
+  const a = lights >= 2 ? 0.42 : 0.2; g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(L * 0.48, top + L * 0.05); ctx.lineTo(L * 0.48 + len, top - L * 0.12); ctx.lineTo(L * 0.48 + len, top + L * 0.36); ctx.closePath(); ctx.fill();
+}
+
+// haze far away, dark close to the lens, and the dot screen over everything
+let cameraDots = null;
+function cameraFinish() {
+  const haze = ctx.createLinearGradient(0, 70, 0, 170); haze.addColorStop(0, 'rgba(255,255,255,0)'); haze.addColorStop(0.55, 'rgba(255,255,255,0.07)'); haze.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = haze; ctx.fillRect(0, 70, 400, 100);
+  const near = ctx.createLinearGradient(0, 185, 0, 225); near.addColorStop(0, 'rgba(0,0,0,0)'); near.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = near; ctx.fillRect(0, 185, 400, 40);
+  cameraDots = cameraDots || offscreen(4, 4, g => { g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.arc(2, 2, 1.15, 0, 7); g.fill(); });
+  ctx.save(); ctx.scale(0.62, 0.62); ctx.fillStyle = ctx.createPattern(cameraDots, 'repeat'); ctx.fillRect(0, 0, 646, 363); ctx.restore();
+}
+
+// --- A still from CAM-01, the petrol station at dawn (design size 400x225) ---
+const FRAMES = {
+  '0641': { lights: false, shop: false, figs: [['van', 250, 190, 120, -1]] },
+  '0658': { lights: true, shop: true, figs: [['person', 318, 140, 46, '#595959', null, true]] },
+  '0709': { lights: true, shop: true, figs: [['cyclist', 230, 192, 52, 1]] },
+  '0712': { lights: true, shop: true, figs: [['chr', 220, 196, 110, 1, 2]], plate: '8830 JNF' },
+  '0713': { lights: true, shop: true, figs: [['rav4', 170, 142, 100, 1], ['person', 240, 142, 44, '#e8761c', '#6b7245']], plate: '4471 KLM' },
+  '0724': { lights: true, shop: true, figs: [['chr', 200, 196, 110, -1, 1]], glare: true },
+  '0727': { lights: true, shop: true, figs: [['rav4', 150, 196, 100, -1]], plate: '4471 KLM' },
+  '0735': { lights: true, shop: true, figs: [['person', 120, 216, 44, '#4d4d4d'], ['dog', 152, 216, 34, -1]] },
+  buit06: { lights: false, shop: false, figs: [] },
+  buit07: { lights: true, shop: true, figs: [] },
+  '0712+': { lights: true, shop: true, figs: [['cyclist', 330, 192, 48, 1], ['chr', 150, 196, 104, 1, 2]], times: '07:09 / 07:12', plate: '8830 JNF' },
+};
+function drawFrame400(x, y, w, h, key, stamp, shift = 0) {
+  const F = FRAMES[key];
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.translate(x, y); ctx.scale(w / 400, h / 225);
+  if (render3dReady()) {
+    cctvShow(`moli:${key}:${shift}`, () => drawStation3d(F, shift), 400, 225, camLive);
+    if (camLive !== null) cctvMarks(400, 225);
+  } else {
+  const sky = ctx.createLinearGradient(0, 0, 0, 150); sky.addColorStop(0, '#000000'); sky.addColorStop(1, key === '0641' ? '#010101' : '#4b4b4b');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, 400, 225);
+  ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.moveTo(0, 120); for (let i = 0; i <= 20; i++) ctx.lineTo(i * 20, 108 - Math.sin(i * 1.7) * 8 - (i % 3) * 3); ctx.lineTo(400, 150); ctx.lineTo(0, 150); ctx.fill();
+  ctx.fillStyle = '#0d0d0d'; ctx.fillRect(0, 140, 400, 30);
+  // canopy and pumps
+  ctx.fillStyle = '#393939'; ctx.fillRect(20, 52, 250, 14); ctx.fillRect(40, 66, 6, 76); ctx.fillRect(244, 66, 6, 76);
+  if (F.lights) { const g = ctx.createLinearGradient(0, 66, 0, 146); g.addColorStop(0, 'rgba(255,255,255,0.28)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(20, 66, 250, 80); ctx.fillStyle = '#ffffff'; ctx.fillRect(30, 64, 230, 2); }
+  for (const px of [90, 200]) { ctx.fillStyle = '#4f4f4f'; ctx.fillRect(px - 9, 108, 18, 34); ctx.fillStyle = F.lights ? '#e8e8e8' : '#1d1d1d'; ctx.fillRect(px - 6, 113, 12, 8); }
+  ctx.fillStyle = '#7f7f7f'; ctx.font = `bold 11px ${SANS}`; ctx.textAlign = 'center'; ctx.fillText('1', 90, 102); ctx.fillText('2', 200, 102);
+  // shop
+  ctx.fillStyle = '#242424'; ctx.fillRect(290, 70, 100, 72); ctx.fillStyle = F.shop ? '#ffffff' : '#050505'; ctx.fillRect(298, 84, 54, 34); ctx.fillStyle = '#050505'; ctx.fillRect(360, 92, 20, 50);
+  // road
+  ctx.fillStyle = '#111111'; ctx.fillRect(0, 168, 400, 40); ctx.fillStyle = '#7d7d7d'; ctx.fillRect(0, 168, 400, 2); ctx.fillRect(0, 206, 400, 2);
+  ctx.fillStyle = '#a5a5a5'; for (let i = 0; i < 400; i += 34) ctx.fillRect(i, 187, 18, 2);
+  ctx.fillStyle = '#242424'; ctx.fillRect(0, 208, 400, 17);
+  // lamp post at the entrance
+  ctx.fillStyle = '#343434'; ctx.fillRect(282, 60, 4, 108); ctx.fillRect(270, 58, 20, 4);
+  const lg = ctx.createRadialGradient(274, 64, 0, 274, 64, 90); lg.addColorStop(0, 'rgba(255,255,255,0.35)'); lg.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = lg; ctx.fillRect(180, 0, 200, 225);
+  ctx.fillStyle = '#7f7f7f'; ctx.font = `9px ${SANS}`; ctx.textAlign = 'right'; ctx.fillText('C-59 → SANT QUIRZE', 395, 219);
+  for (const f of F.figs) {
+    const [k, a, b, c, d, e, g2] = f;
+    const paint = () => { if (k === 'chr') FIG.chr(a, b, c, d, e); else if (k === 'rav4') FIG.rav4(a, b, c, d); else if (k === 'van') FIG.van(a, b, c, d); else if (k === 'cyclist') FIG.cyclist(a, b, c, d); else if (k === 'person') FIG.person(a, b, c, d, e, g2); else if (k === 'dog') FIG.dog(a, b, c, d); };
+    if (DEPTH) deepFigure(paint, a, b, c, k === 'person' || k === 'cyclist' || k === 'dog', shift);
+    else { ctx.save(); ctx.translate(shift, 0); paint(); ctx.restore(); }
+  }
+  if (DEPTH) cameraFinish();
+  }
+  if (render3dReady()) roadSign3d();
+  else { // the drawn version has no tape to run through, so it gets plain scanlines
+    ctx.fillStyle = 'rgba(0,0,0,0.13)'; for (let i = 0; i < 225; i += 3) ctx.fillRect(0, i, 400, 1);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, 400, 22);
+  ctx.fillStyle = '#ffffff'; ctx.font = `bold 12px ${MONO}`; ctx.textAlign = 'left';
+  ctx.fillText(`CAM-01  08-11-2026  ${stamp || F.times || (key.slice(0, 2) + ':' + key.slice(2, 4) + ':0' + (key.charCodeAt(3) % 9))}`, 8, 16);
+  ctx.fillStyle = '#d3140a'; ctx.beginPath(); ctx.arc(380, 12, 4, 0, 7); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.fillText('REC', 350, 16);
+  ctx.restore();
+}
+function drawVignette(v, x, y, w, h) {
+  if (C.vinyeta && C.vinyeta(v, x, y, w, h)) return; // the case's own pictures
+  if (v.startsWith('cam:')) { const k = v.slice(4); drawFrame400(x, y, w, h, k === '0712' ? '0712+' : k); return; }
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.translate(x, y); ctx.scale(w / 400, h / 225);
+  if (v === 'bici' && render3dReady()) {
+    ctx.drawImage(RENDER_IMG.fitxa_ev_bici, 0, 0, 400, 225); // the bike as it lies in the scene
+    computerReadout(284, 8);
+  } else if (v === 'restes' && render3dReady()) {
+    ctx.drawImage(RENDER_IMG.fitxa_ev_restes, 0, 0, 400, 225);
+  } else if (v === 'bici') {
+    photo('asfalt', 0, 0, 400, 225, 0.2); art('bici', 0, 0, 400, 225);
+    text('1', 76, 112, 17, INK, 'center', DISPLAY, '900');
+    text('0', 312, 50, 34, INK, 'center', DISPLAY, '900'); text('km/h', 353, 52, 15, INK, 'center', SANS, '700'); text('II 07:18', 332, 68, 13, INK, 'center', MONO);
+  } else if (v === 'restes') {
+    photo('asfalt', 0, 0, 400, 225, 0.8); art('restes', 0, 0, 400, 225);
+    text('2', 64, 92, 17, INK, 'center', DISPLAY, '900');
+    ctx.save(); ctx.translate(298, 124); ctx.rotate(0.3); text('TOYOTA', 0, -5, 14, '#f2f5f6', 'center', DISPLAY, '900'); ctx.restore();
+  } else if (v === 'banc') { // the bank app, as it was saved: a column of weeks and the gap in red
+    ctx.fillStyle = '#d8d5ce'; ctx.fillRect(0, 0, 400, 225); ctx.fillStyle = INK; ctx.fillRect(0, 0, 400, 38);
+    text('BANCA MÒBIL', 16, 20, 15, PAPER, 'left', DISPLAY); text('OCTUBRE', 384, 20, 12, GREY, 'right', SANS, '700');
+    [[3870, 3870], [4120, 2620], [3940, 1840], [4210, 2410], [2280, 1380]].forEach(([a, b], i) => {
+      const y = 52 + i * 28; ctx.fillStyle = '#fff'; ctx.fillRect(14, y, 372, 24);
+      ctx.fillStyle = INK; ctx.fillRect(18, y + 9, 150 * a / 4210, 6); ctx.fillStyle = a === b ? '#77746e' : RED; ctx.fillRect(18, y + 9, 150 * b / 4210, 6);
+      text(`S${i + 1}`, 190, y + 13, 12, INK, 'left', SANS, '700'); text(a === b ? 'quadra' : `-${(a - b).toLocaleString('ca-ES')} €`, 380, y + 13, 12.5, a === b ? '#55524d' : RED, 'right', SANS, '700');
+    });
+    ctx.fillStyle = INK; ctx.fillRect(14, 196, 372, 1.5); text('DIFERÈNCIA', 16, 212, 13, INK, 'left', DISPLAY); text('6.300,00 €', 384, 212, 15, RED, 'right', DISPLAY);
+  } else if (v === 'foto:llibreta') {
+    texFill('desk', '#2a1d16'); ctx.fillRect(0, 0, 400, 225);
+    ctx.save(); ctx.translate(200, 112); ctx.rotate(-0.05); ctx.fillStyle = PAPER; ctx.fillRect(-150, -100, 300, 200);
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 1; for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.moveTo(-150, -70 + i * 20); ctx.lineTo(150, -70 + i * 20); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(180,60,60,0.5)'; ctx.beginPath(); ctx.moveTo(-110, -100); ctx.lineTo(-110, 100); ctx.stroke();
+    ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.font = `700 16px ${SANS}`;
+    [['Octubre', -100, -76], ['Efectiu (tiquets)   18.420,00', -100, -36], ['Ingressat banc      12.120,00', -100, -16], ['Diferència            6.300,00', -100, 4]].forEach(([s, a, b]) => ctx.fillText(s, a, b));
+    ctx.fillStyle = '#d3140a'; ctx.font = `20px ${SANS}`; ctx.fillText('S.?', 70, 44); ctx.fillText('Dilluns, o Mossos', -60, 72);
+    ctx.strokeStyle = '#d3140a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(80, 40, 22, 14, 0, 0, 7); ctx.stroke();
+    ctx.restore();
+  } else if (v === 'foto:esmorzar') {
+    if (THREE_D && RENDER_IMG.esmorzar) ctx.drawImage(RENDER_IMG.esmorzar, 0, 0, 400, 225); else art('esmorzar', 0, 0, 400, 225);
+  }
+  ctx.restore();
+}
+
+// ================================================================================
+// Drawing: the desk, the board, the folder, overlays
+// ================================================================================
+function drawDesk() { ctx.fillStyle = INK; ctx.fillRect(0, 0, W, H); }
+function drawCork() {
+  texFill('board', '#0f0f0f'); ctx.fillRect(BX, BY, BW, BH);
+  blinds(BX, BY, BW, BH, 0.055);
+  ctx.fillStyle = PAPER; ctx.fillRect(BX, BY - 3, BW, 5);
+}
+function lampLight() { vignette(0.25); }
+function cardAnim(c) {
+  const p = (state.t - c.born) / tune.card_drop_s;
+  if (p <= 0) return null;
+  const e = ease(p), f = clamp((state.t - c.flipT) / 0.28, 0, 1);
+  return { a: clamp(p * 2, 0, 1), dy: -(1 - e) * 70, s: 1 + (1 - e) * 0.18, sx: Math.abs(Math.cos(f * Math.PI)) * (f < 1 ? 1 : 1) || 0.02, faceUp: c.analysed && f >= 0.5 || (c.analysed && c.flipT < 0) };
+}
+function pinPos(c) { const cx = c.x + CW / 2, cy = c.y + CH / 2, dx = 0, dy = -CH / 2 + 3; return { x: cx + dx * Math.cos(c.rot) - dy * Math.sin(c.rot), y: cy + dx * Math.sin(c.rot) + dy * Math.cos(c.rot) }; }
+function inPieces(id) { if (state.tab === 'acc') return state.accuse.pieces.includes(id); return state.activeHyp && state.pieces[state.activeHyp] && state.pieces[state.activeHyp].includes(id); }
+function usedIn(id) { return Object.entries(state.deds).filter(([, d]) => d.pieces.includes(id)).length; }
+const FILE_S = 0.45;
+const filedAway = c => c.filed && state.t >= c.filed.at;
+const offBoard = c => c.trashed || filedAway(c);
+const insideOf = id => state.cards.filter(k => k.filed && k.filed.into === id && state.t >= k.filed.at + FILE_S).length;
+// The person a card is about, when its text already names them. A phone contact gets no face:
+// finding out who «Sergi botiga» is belongs to the player.
+function cardPerson(id) { const m = id.match(/^fitxa:(\w+)$/) || id.match(/^ev_decl_(nuria|sergi|laia|marc|boch|roure)/) || id.match(/^int:(\w+):/); return m && C.persones[m[1]] ? m[1] : null; }
+function tag(label, x, y, bg = INK, fg = PAPER, size = 11) {
+  ctx.font = `${size}px ${DISPLAY}`; const w = ctx.measureText(label).width + 10;
+  ctx.fillStyle = bg; ctx.fillRect(x, y, w, size + 4); text(label, x + 5, y + size / 2 + 2.5, size, fg, 'left', DISPLAY);
+  return w;
+}
+// capitals, keeping the [[data]] marks intact
+function shout(s) { return s.split(/(\[\[[^\]]*\]\])/).map(p => p.startsWith('[[') ? p.replace(/\[\[(\w+):([^|\]]*)(?:\|([^\]]*))?\]\]/, (m, k, v, l) => `[[${k}:${v}|${(l || v).toUpperCase()}]]`) : p.toUpperCase()).join(''); }
+// a title in capitals when it fits in `max` lines, in plain case when capitals would cut it
+function headline(s, w, size, max) { const up = layoutRich(shout(s), w, size, SANS, 'bold'); return up.length <= max ? up : layoutRich(s, w, size, SANS, 'bold'); }
+function plate(s, x, y) { // a number plate, as on the street
+  ctx.fillStyle = '#f7f5ee'; ctx.fillRect(x, y, 74, 16); ctx.fillStyle = '#23458a'; ctx.fillRect(x, y, 8, 16);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, 74, 16);
+  text(s, x + 41, y + 9, 11, INK, 'center', DISPLAY, '800');
+}
+function cardBack(d, x, y, seed) { // unread: a sealed black envelope
+  paperBox(x, y, CW, CH, { fill: SOOT, drop: 0, amp: 1, seed, edge: PAPER });
+  ctx.strokeStyle = 'rgba(244,242,236,0.3)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + CW / 2, y + 48); ctx.lineTo(x + CW, y); ctx.stroke();
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x + 32, y + 48, 20, 0, 7); ctx.fill(); ctx.strokeStyle = PAPER; ctx.lineWidth = 2; ctx.stroke();
+  typeIcon(d.tipus, x + 32, y + 48, 23, PAPER);
+  stampMark('NOVA', x + 108, y + 45, 17, -0.12);
+  ctx.fillStyle = PAPER; ctx.fillRect(x + 6, y + CH - 24, CW - 12, 18);
+  ctx.fillStyle = INK; ctx.font = `700 11.5px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText((d.font || TYPE[d.tipus].nom).toUpperCase(), x + CW / 2, y + CH - 14, CW - 18);
+}
+function cardFront(id, x, y, { inside = 0, uses = 0, notes = 0, seed = 7 } = {}) {
+  const d = def(id), ded = d.tipus === 'deduccio', who = cardPerson(id), ink = ded ? PAPER : INK;
+  paperBox(x, y, CW, CH, ded ? { fill: INK, drop: 0, amp: 1, seed, edge: PAPER, edgeW: 3.5 } : { drop: 0, seed });
+  const noted = `${notes} anotad${notes > 1 ? 'es' : 'a'}`;
+  if (d.vinyeta) { // a photograph: the picture first, the caption under it
+    const pw = CW - 14, ph = pw * 0.5625;
+    framed(x + 7, y + 9, pw, 57, () => drawVignette(d.vinyeta, x + 7, y + 9 - (ph - 57) * 0.75, pw, ph), 2);
+    drawRich(headline(d.titol, CW - 14, 11.5, 2), x + 7, y + 69, 13, 11.5, INK, SANS, null, 2, 'bold');
+    if (notes) { ctx.fillStyle = PAPER; ctx.fillRect(x + CW - 80, y + 50, 73, 16); checkMark(x + CW - 76, y + 54, 8, INK); text(noted, x + CW - 64, y + 59, 11, INK, 'left', SANS, '700'); }
+    if (uses) tag(`EN ${uses}`, x + 7, y + 51, INK, PAPER, 10);
+    return;
+  }
+  tag(ded ? `DEDUCCIÓ · NIVELL ${d.nivell}` : TYPE[d.tipus].nom, x + 7, y + 11, ded ? PAPER : INK, ded ? INK : PAPER, 10.5);
+  const foot = inside || uses || notes, number = d.tipus === 'registre' && d.titol.match(/\d{4} ?[A-Z]{3}/);
+  if (who) mugshot(who, x + 7, y + 31, 40, foot ? 49 : 61);
+  const tx = who ? x + 53 : x + 8, tw = who ? CW - 59 : CW - 15, max = foot || number ? 3 : 4;
+  drawRich(headline(d.titol, tw, 12.5, max), tx, y + 30, 14.5, 12.5, ink, SANS, null, max, 'bold'); // leave room for the footer
+  if (number) plate(number[0], x + CW - 81, y + CH - 22);
+  const quiet = ded ? GREY : MUTED;
+  if (inside) text(`${inside} prov${inside > 1 ? 'es' : 'a'} a dins`, x + 8, y + CH - 11, 12, quiet, 'left', SANS, '700');
+  if (uses && !inside) text(`en ${uses} deducci${uses > 1 ? 'ons' : 'ó'}`, x + CW - 7, y + CH - 11, 12, quiet, 'right', SANS, '700');
+  if (notes) { checkMark(x + 8, y + CH - 16, 9, ink); text(noted, x + 21, y + CH - 11, 12, ink, 'left', SANS, '700'); }
+}
+function drawCard(c, hover) {
+  const A = cardAnim(c); if (!A || c.trashed || c.hidden) return;
+  const fly = c.filed ? clamp((state.t - c.filed.at) / FILE_S, 0, 1) : 0;
+  if (fly >= 1) return; // inside its deduction now
+  const into = c.filed ? onBoard(c.filed.into) : null;
+  const fx = into ? (into.x - c.x) * ease(fly) : 0, fy = into ? (into.y - c.y) * ease(fly) : 0;
+  const inside = state.deds[c.id] ? insideOf(c.id) : 0;
+  const d = def(c.id);
+  const drag = state.drag && state.drag.id === c.id && state.drag.moved;
+  ctx.save();
+  ctx.globalAlpha = A.a * (drag ? 0.35 : 1) * (1 - fly * 0.5);
+  ctx.translate(c.x + CW / 2 + fx, c.y + CH / 2 + A.dy + fy); ctx.rotate(c.rot); ctx.scale(A.s * (A.sx || 0.02) * (hover ? 1.05 : 1) * (1 - fly * 0.6), A.s * (hover ? 1.05 : 1) * (1 - fly * 0.6));
+  const x = -CW / 2, y = -CH / 2;
+  const seed = hashOf(c.id);
+  ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(x + (hover ? 11 : 7), y + (hover ? 13 : 9), CW, CH);
+  if (inside) for (let k = Math.min(inside, 3); k > 0; k--) paperBox(x + k * 4, y + k * 4, CW, CH, { fill: k % 2 ? '#a5a29b' : '#7c7a75', drop: 0, amp: 1, seed: seed + k, edge: INK, edgeW: 1.5 }); // the pile of evidence under it
+  if (!A.faceUp) {
+    cardBack(d, x, y, seed);
+    if (Math.floor(state.t * 2.5) % 2 === 0) { ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x + CW - 3, y + 3, 6.5, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); }
+  } else {
+    cardFront(c.id, x, y, { inside, uses: usedIn(c.id), notes: state.notedBy[c.id] ? state.notedBy[c.id].size : 0, seed });
+    if (state.deds[c.id] && state.t > state.stamps.find(s => s.id === c.id)?.t0 + tune.stamp_s) stampMark('DEMOSTRAT', x + CW - 42, y + CH - 12, 10.5, -0.08);
+  }
+  if (inPieces(c.id)) { ctx.strokeStyle = PAPER; ctx.lineWidth = 3.5; ctx.strokeRect(x - 6, y - 6, CW + 12, CH + 12); }
+  ctx.restore();
+  if (!filedAway(c)) zone({ x: c.x, y: c.y, w: CW, h: CH, drag: c.id, dragFrom: 'board', hover: 'card:' + c.id, click: () => openReader(c.id) });
+}
+// Red string from each proof to its deduction. It runs behind the cards, so nothing written gets
+// crossed out; over them there is only a faint trace, full for the card under the pointer.
+function drawStrings(over) {
+  const hov = hoverId();
+  for (const [id, d] of Object.entries(state.deds)) {
+    const dc = onBoard(id); if (!dc || dc.hidden) continue;
+    const age = state.t - dc.born - tune.card_drop_s;
+    const prog = clamp(age / 0.6, 0, 1); if (prog <= 0) continue;
+    const b = pinPos(dc);
+    for (const p of d.pieces) {
+      const pc = onBoard(p); if (!pc || offBoard(pc) || pc.hidden) continue;
+      const a = pinPos(pc), hi = hov === id || hov === p;
+      const fresh = clamp((4 - age) / 1.2, 0, 1);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 + tune.string_sag;
+      ctx.globalAlpha = !over || hi ? 1 : 0.16 + 0.84 * fresh;
+      ctx.strokeStyle = RED; ctx.lineWidth = hi ? 5 : over && !fresh ? 2 : 3.6; ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      const N = 24; for (let i = 1; i <= N * prog; i++) { const t = i / N; ctx.lineTo((1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * mx + t * t * b.x, (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * my + t * t * b.y); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+  if (!over) return;
+  for (const c of state.cards) { const A = cardAnim(c); if (!A || offBoard(c) || c.hidden || (state.drag && state.drag.id === c.id && state.drag.moved)) continue; const p = pinPos(c); pushpin(p.x, p.y + A.dy, state.deds[c.id] ? RED : PAPER); }
+}
+function hoverId() { const z = zoneAt(mouse.x, mouse.y); return z && z.hover && z.hover.startsWith('card:') ? z.hover.slice(5) : null; }
+let lastHover = null;
+function drawBoard() {
+  drawCork();
+  const mode = boardMode();
+  if (mode === 'folder') drawFolderView(); else if (mode === 'table') drawTable(); else { restoreHomes(); drawGroups(); }
+  const hov = lastHover;
+  const order = [...state.cards].sort((a, b) => (a.id === hov) - (b.id === hov));
+  drawStrings(false);
+  for (const c of order) drawCard(c, c.id === hov);
+  drawStrings(true);
+  drawBin();
+  drawFolderTabs();
+  // the stamp sting
+  for (const s of state.stamps) {
+    const c = onBoard(s.id), p = (state.t - s.t0) / tune.stamp_s; if (!c || c.hidden || p < 0 || p > 1) continue;
+    const k = p < 0.25 ? 2.4 - ease(p / 0.25) * 1.4 : 1, a = p > 0.75 ? 1 - (p - 0.75) / 0.25 : 1;
+    if (p > 0.25 && p < 0.3) sfx.stamp && 0;
+    ctx.save(); ctx.translate(clamp(c.x + CW / 2, BX + 140, BX + BW - 140), clamp(c.y + CH / 2, BY + 40, BY + BH - 40)); ctx.scale(k, k); stampMark('DEMOSTRAT', 0, 0, 36, -0.18, RED, a); ctx.restore();
+  }
+  // first-minute teaching line
+  const tips = C.tips || ['Fes clic a una fitxa per girar-la i llegir-la.', 'Clica les dades subratllades d\'una fitxa per anotar-les.', 'Arrossega fitxes a la hipòtesi de la dreta i prem «Comprovar».'];
+  const empty = MAPA && !state.cards.length;
+  if ((empty || state.tutorial < 3) && !state.overlay) {
+    const s = empty ? "Prem «On vas?», a dalt, i vés a l'escena del crim." : tips[state.tutorial]; ctx.font = `700 17px ${SANS}`; const w = ctx.measureText(s).width + 44;
+    const up = 62;
+    paperBox(BX + BW / 2 - w / 2, BY + BH - 48 - up, w, 34, { drop: 6 });
+    text(s, BX + BW / 2, BY + BH - 30 - up, 17, INK, 'center', SANS, 'bold');
+  }
+}
+function binIcon(x, y, col) { // 16 x 20, from its top left corner
+  ctx.strokeStyle = col; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 1, y + 4); ctx.lineTo(x + 17, y + 4); ctx.moveTo(x + 5, y + 4); ctx.lineTo(x + 5, y + 1); ctx.lineTo(x + 11, y + 1); ctx.lineTo(x + 11, y + 4);
+  ctx.moveTo(x + 2, y + 4); ctx.lineTo(x + 3.5, y + 20); ctx.lineTo(x + 12.5, y + 20); ctx.lineTo(x + 14, y + 4); ctx.moveTo(x + 6, y + 8); ctx.lineTo(x + 6, y + 16); ctx.moveTo(x + 10, y + 8); ctx.lineTo(x + 10, y + 16); ctx.stroke();
+}
+// Bottom right of the board: drop a card on it, or click to look inside.
+function drawBin() {
+  const w = 152, h = 44, x = BX + BW - w - 12, y = BY + BH - h - 12, n = binned().length;
+  const dragging = state.drag && state.drag.moved;
+  const over = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+  const lit = over && dragging;
+  ctx.fillStyle = lit ? PAPER : INK; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = dragging || over ? PAPER : '#77746e'; ctx.lineWidth = 2; if (dragging && !over) ctx.setLineDash([6, 4]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+  binIcon(x + 16, y + 12, lit ? INK : PAPER);
+  text(n ? `PAPERERA · ${n}` : 'PAPERERA', x + 44, y + 23, 11.5, lit ? INK : PAPER, 'left', DISPLAY);
+  zone({ x, y, w, h, drop: binCard, click: () => { if (binned().length) { state.overlay = { kind: 'bin', t0: state.t }; sfx.click(); } else toast("La paperera és buida. Arrossega-hi les fitxes que no et serveixin."); } });
+}
+function drawBinList() {
+  const list = binned(), w = 620, shown = list.slice(0, 14);
+  const h = 150 + Math.max(1, shown.length) * 34, x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
+  sheet(x, y, w, h);
+  text('PAPERERA', x + 30, y + 32, 19, INK, 'left', DISPLAY);
+  text(list.length ? "Clica una fitxa per llegir-la, o torna-la al tauler." : 'No hi ha res.', x + 30, y + 58, 14, MUTED, 'left', SANS);
+  shown.forEach((c, i) => {
+    const yy = y + 80 + i * 34;
+    chip(x + 30, yy, 420, c.id);
+    btn(x + 464, yy, 126, 28, 'Recupera', () => restoreCard(c.id), INK, PAPER, false, 11);
+  });
+  closeBtn(x + w - 116, y + h - 48);
+}
+function drawTopBar() {
+  ctx.fillStyle = INK; ctx.fillRect(0, 0, W, TOP);
+  if (MAPA) drawSwitch(); else slab(C.titol.toUpperCase(), 16, 10, 18, { pad: 10 });
+  const oi = Math.min(state.obj, C.objectius.length - 1);
+  const ox = MAPA ? 380 : 248, room = 696 - ox;
+  text(`OBJECTIU ${oi + 1}/${C.objectius.length}`, ox, 14, 11, GREY, 'left', DISPLAY);
+  let ot = objDef(oi).titol.toUpperCase(), os = 16; ctx.font = `700 ${os}px ${SANS}`;
+  while (ctx.measureText(ot).width > room && os > 12.5) ctx.font = `700 ${os -= 0.5}px ${SANS}`;
+  while (ctx.measureText(ot).width > room) ot = ot.slice(0, -2);
+  text(ot, ox, 32, os, PAPER, 'left', SANS, '700');
+  // two clocks: case time and real time (R3.4)
+  text(fmtClock(state.shownMin), 712, 18, 21, PAPER, 'left', DISPLAY);
+  text(`Cas +${fmtDur(state.shownMin)} · real ${fmtReal(state.real)}`, 712, 36, 12, GREY, 'left', SANS);
+  btn(940, 9, 92, 30, `Pista · ${tune.hint_min}′`, () => useHint(), '#070707', '#f4f2ec');
+  const ready = accuseReady();
+  btn(1040, 9, 92, 30, 'Acusar', () => { if (ready) { state.tab = 'acc'; sfx.click(); } else toast(`Encara no: primer «${objDef(Math.min(state.obj, 2)).titol}».`); }, ready ? '#d3140a' : '#070707', ready ? '#ffffff' : '#77746e', !ready);
+  zone({ x: 1142, y: 9, w: 30, h: 30, click: () => setMuted(!muted) }); speaker(1157, 23, 9, !muted, PAPER);
+  text('Menú · P', 1226, 24, 12, GREY, 'center', SANS);
+  zone({ x: 1196, y: 9, w: 60, h: 30, click: pause });
+  // floaters: the clock moving
+  for (const f of state.floaters) { const p = (state.t - f.t0) / 1.8; if (p > 1) continue; ctx.globalAlpha = 1 - p; text(f.s, BX + BW - 10, 74 + p * 30, 14, PAPER, 'right', SANS, 'bold'); ctx.globalAlpha = 1; }
+}
+function btn(x, y, w, h, label, fn, bg = '#070707', fg = '#f4f2ec', locked = false, size = 14) {
+  const hov = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h, up = hov && !locked ? 2 : 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(x + 3, y + 4, w, h);
+  ctx.fillStyle = bg; ctx.fillRect(x - up, y - up, w, h);
+  if (hov) { ctx.fillStyle = bg === PAPER ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.16)'; ctx.fillRect(x - up, y - up, w, h); }
+  ctx.strokeStyle = bg === INK ? (locked ? '#55524d' : PAPER) : bg === PAPER ? INK : bg; ctx.lineWidth = 2.4; ctx.strokeRect(x - up, y - up, w, h);
+  if (locked) lockIcon(x + 14, y + h / 2, 12, fg);
+  const s = label.toUpperCase(), room = w - 14 - (locked ? 18 : 0); let px = size; ctx.font = `${px}px ${DISPLAY}`;
+  while (ctx.measureText(s).width > room && px > 8) ctx.font = `${px -= 0.5}px ${DISPLAY}`;
+  text(s, x + w / 2 + (locked ? 8 : 0) - up, y + h / 2 + 1 - up, px, fg, 'center', DISPLAY);
+  zone({ x, y, w, h, click: fn });
+}
+function dot(x, y) { if (Math.floor(state.t * 2.5) % 2 === 0) { ctx.fillStyle = '#e0261b'; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); } }
+
+// --- The folder on the right: hypotheses, tools, the file, or the accusation form ---
+function drawPanel() {
+  if (MAPA && state.tab === 'tools') return; // the map and the places use the whole screen
+  ctx.fillStyle = INK; ctx.fillRect(PX, PY + 28, PW, PH - 28);
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5; ctx.strokeRect(PX + 1, PY + 29, PW - 2, PH - 30);
+  if (state.tab === 'acc') return drawAccuse();
+  const tabs = MAPA ? [['hyp', 'Hipòtesis'], ['file', 'Expedient']] : [['hyp', 'Hipòtesis'], ['tools', 'Eines'], ['file', 'Expedient']];
+  const tw = PW / tabs.length;
+  tabs.forEach(([k, l], i) => {
+    const x = PX + i * tw, on = state.tab === k;
+    ctx.fillStyle = on ? PAPER : INK; ctx.beginPath(); ctx.moveTo(x + 8, PY - 1); ctx.lineTo(x + tw, PY - 1); ctx.lineTo(x + tw - 8, PY + 29); ctx.lineTo(x, PY + 29); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = PAPER; ctx.lineWidth = 2; ctx.stroke();
+    text(l.toUpperCase(), x + tw / 2, PY + 15, 12.5, on ? INK : PAPER, 'center', DISPLAY);
+    if (state.dots[k] && !on) dot(x + tw - 8, PY + 5);
+    zone({ x, y: PY, w: tw - 4, h: 30, click: () => { state.tab = k; state.dots[k] = false; sfx.click(); } });
+  });
+  if (state.dots[state.tab]) state.dots[state.tab] = false;
+  const first = zones.length, off = state.scroll[state.tab] || 0;
+  ctx.save(); ctx.beginPath(); ctx.rect(PX, PY + 31, PW, PH - 33); ctx.clip();
+  const end = state.tab === 'hyp' ? drawHyps(off) : state.tab === 'tools' ? drawTools(off) : drawFile(off);
+  ctx.restore();
+  // what has scrolled out of sight cannot be clicked
+  zones.push(...zones.splice(first).filter(z => z.y + z.h / 2 > PY + 31 && z.y + z.h / 2 < PY + PH));
+  panelMax = Math.max(0, Math.round(end + off - (PY + PH - 10)));
+  if (off > panelMax) state.scroll[state.tab] = panelMax;
+  if (panelMax) {
+    const move = d => { state.scroll[state.tab] = clamp((state.scroll[state.tab] || 0) + d, 0, panelMax); sfx.click(); };
+    if (off > 0) btn(PX + PW - 40, PY + 34, 30, 24, '▲', () => move(-200), INK, PAPER, false, 11);
+    if (off < panelMax) btn(PX + PW - 40, PY + PH - 30, 30, 24, '▼', () => move(200), RED, '#ffffff', false, 11);
+  }
+}
+let panelMax = 0;
+addEventListener('wheel', e => {
+  if (scene !== 'play') return;
+  if (!state.overlay) { if (mouse.x >= PX) state.scroll[state.tab] = clamp((state.scroll[state.tab] || 0) + e.deltaY, 0, panelMax); }
+  else if (state.overlay.kind === 'phone') { const P = phoneOpen()[1]; P.scroll = clamp((P.scroll || 0) + e.deltaY, 0, P.maxScroll || 0); }
+  else if (state.overlay.kind === 'lab' && window.labTurn) labTurn(e.deltaY);
+}, { passive: true });
+function chip(x, y, w, id, onX) {
+  const d = def(id);
+  ctx.fillStyle = PAPER; ctx.fillRect(x, y, w, 28); ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.strokeRect(x, y, w, 28);
+  typeIcon(d.tipus, x + 14, y + 14, 14, INK);
+  ctx.font = `700 13px ${SANS}`; const full = plain(d.titol).replace(C.telefon ? `${C.telefon.nom} · ` : '', '');
+  let t = full; while (ctx.measureText(t).width > w - 58 && t.length > 4) t = t.slice(0, -2);
+  if (t !== full) t += '…';
+  text(t, x + 28, y + 15, 13, INK, 'left', SANS, '700');
+  zone({ x, y, w: w - 28, h: 28, click: () => openReader(id), hover: 'card:' + id });
+  if (onX) { crossMark(x + w - 14, y + 14, 5, INK); zone({ x: x + w - 28, y, w: 28, h: 28, click: onX }); }
+}
+// A question is answered once one deduction hangs from it; some hide a second one.
+const connsOf = h => C.connexions.filter(c => c.hipotesi === h);
+const provenOf = h => connsOf(h).filter(c => state.deds[c.id]);
+const answered = h => provenOf(h).length > 0;
+const exhausted = h => provenOf(h).length === connsOf(h).length || (hypDef(h).prou || []).some(id => !!state.deds[id]);
+function drawHyps(off = 0) {
+  // the one just proven stays in place for a moment, so its DEMOSTRAT can be read
+  const holding = state.moveOn && state.activeHyp === state.moveOn.h ? state.moveOn.h : null;
+  const open = state.hyps.filter(h => !answered(h) || h === holding), done = state.hyps.filter(h => answered(h) && h !== holding);
+  const draw = (h, y) => state.activeHyp === h ? drawOpenHyp(h, y) : drawHypRow(h, y);
+  let y = PY + 40 - off;
+  text('QUÈ VOLS DEMOSTRAR?', PX + 14, y + 6, 12.5, PAPER, 'left', DISPLAY); y += 20;
+  // what the objective asks for first; what only helps on the side after it, under its own line
+  const first = open.filter(h => forObjective(h) || h === holding), side = open.filter(h => !first.includes(h));
+  for (const h of first) y = draw(h, y);
+  if (first.length && side.length) { y += 6; text("ALTRES PISTES, NO ES NECESSITEN PER A L'OBJECTIU", PX + 14, y + 6, 10.5, GREY, 'left', DISPLAY); y += 16; }
+  for (const h of side) y = draw(h, y);
+  if (!open.length) {
+    const L = layoutRich(accuseReady() ? 'Ja has respost totes les preguntes. Prem «Acusar», a dalt.' : "Ara no tens cap pregunta oberta. Busca proves noves " + lookWhere() + ": quan en tinguis, n'apareixeran més.", PW - 36, 13, SANS);
+    drawRich(L, PX + 18, y + 4, 18, 13, GREY, SANS); y += L.length * 18 + 14;
+  }
+  if (done.length) {
+    y += 8; text('RESOLTES', PX + 14, y + 6, 11.5, GREY, 'left', DISPLAY); y += 18;
+    for (const h of done) y = draw(h, y);
+  }
+  return y;
+}
+function moveOnNow() { // on to the next open question
+  const h = state.moveOn.h; state.moveOn = null;
+  if (state.activeHyp === h && !state.pieces[h].length) { const open = state.hyps.filter(k => !answered(k)); state.activeHyp = pickHyp(); state.reply[h] = null; }
+}
+function drawHypRow(h, y) {
+  const ok = answered(h), hov = mouse.x >= PX + 8 && mouse.x <= PX + PW - 8 && mouse.y >= y && mouse.y <= y + 27;
+  ctx.fillStyle = hov ? '#2c2c2c' : ok ? SOOT : INK; ctx.fillRect(PX + 9, y, PW - 18, 27);
+  if (!ok) { ctx.strokeStyle = '#77746e'; ctx.lineWidth = 1.5; ctx.strokeRect(PX + 9, y, PW - 18, 27); }
+  text(hypDef(h).nom, PX + 18, y + 14, 14, ok ? GREY : PAPER, 'left', SANS, '700');
+  if (ok) checkMark(PX + PW - 34, y + 7, 13, PAPER);
+  if (!ok && forObjective(h)) { ctx.fillStyle = RED; ctx.fillRect(PX + 9, y, 6, 27); text('ARA', PX + PW - 20, y + 14, 10.5, PAPER, 'right', DISPLAY); }
+  zone({ x: PX + 8, y, w: PW - 16, h: 27, click: () => { state.activeHyp = h; sfx.click(); }, drop: id => { state.activeHyp = h; addPiece(h, id); } });
+  return y + 30;
+}
+function drawOpenHyp(h, y) {
+  const P = state.pieces[h], R = state.reply[h], ok = answered(h);
+  const slots = !exhausted(h) && !(state.moveOn && state.moveOn.h === h); // anything left to try here?
+  const proofs = provenOf(h).map(c => layoutRich(state.deds[c.id].def.titol, PW - 44, 13, SANS, 'bold'));
+  const replyLines = R && R.kind !== 'good' ? layoutRich(R.s, PW - 44, 13, SANS, 'bold') : [];
+  const proofH = ok && !slots ? 20 + proofs.reduce((n, L) => n + L.length * 17 + 5, 0) : 0;
+  const slotH = slots ? 20 + tune.max_pieces * 32 + 42 + (replyLines.length ? replyLines.length * 17 + 6 : 0) : 0;
+  const bh = 36 + proofH + slotH + 6;
+  paperBox(PX + 8, y, PW - 16, bh, { drop: 0, amp: 1.5 });
+  if (slots) zone({ x: PX + 6, y, w: PW - 12, h: bh, drop: id => addPiece(h, id) }); // first: the chips and buttons drawn after it take the clicks
+  pushpin(PX + PW / 2, y + 3, RED);
+  drawRich(headline(hypDef(h).nom, PW - 56, 16, 1), PX + 18, y + 12, 20, 16, INK, SANS, null, 1, 'bold');
+  if (ok) checkMark(PX + PW - 34, y + 15, 14, INK);
+  let yy = y + 36;
+  if (ok && !slots) {
+    text('DEMOSTRAT', PX + 18, yy + 9, 11.5, RED, 'left', DISPLAY); yy += 20;
+    for (const L of proofs) { drawRich(L, PX + 18, yy, 17, 13, '#0b0b0b', SANS, null, 6, 'bold'); yy += L.length * 17 + 5; }
+  }
+  if (!slots) return y + bh + 6;
+  text(ok ? 'Encara en pots demostrar una cosa més:' : `Arrossega-hi ${tune.min_pieces}-${tune.max_pieces} fitxes o deduccions del tauler`, PX + 18, yy + 8, 12, '#66635d', 'left', SANS, ok ? 'bold' : '');
+  yy += 20;
+  for (let i = 0; i < tune.max_pieces; i++) {
+    if (P[i]) chip(PX + 16, yy, PW - 32, P[i], () => { P.splice(i, 1); state.reply[h] = null; sfx.click(); });
+    else { ctx.strokeStyle = state.drag && state.drag.moved ? RED : '#8b8882'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.8; ctx.strokeRect(PX + 16, yy, PW - 32, 28); ctx.setLineDash([]); }
+    yy += 32;
+  }
+  btn(PX + 16, yy + 4, 150, 32, 'Comprovar', () => checkHyp(h), P.length ? '#d3140a' : '#6e6b66', '#ffffff');
+  if (P.length) btn(PX + 176, yy + 4, 120, 32, 'Buidar', () => { state.pieces[h] = []; state.reply[h] = null; }, '#f4f2ec', '#070707');
+  yy += 42;
+  if (replyLines.length) {
+    const shake = R.kind === 'bad' ? Math.sin(clamp(state.t - R.t0, 0, 0.4) * 60) * (0.4 - clamp(state.t - R.t0, 0, 0.4)) * 10 : 0;
+    drawRich(replyLines, PX + 18 + shake, yy, 17, 13, R.kind === 'bad' ? '#d3140a' : '#3a3835', SANS, null, 6, 'bold');
+  }
+  return y + bh + 6;
+}
+// What helps with the current objective comes first and is marked; what you already did shrinks to the bottom.
+function drawTools(off = 0) {
+  const o = objDef(Math.min(state.obj, C.objectius.length - 1)), all = actions();
+  for (const a of all) if (!a.locked && !state.toolSeen.has(a.id)) { state.toolSeen.add(a.id); state.toolNew.add(a.id); }
+  const forNow = a => o.eines.some(p => a.id.startsWith(p)) && !(a.id === 'rec:06' && state.paid.has('rec:07'));
+  const todo = all.filter(a => !a.locked && !state.paid.has(a.id));
+  const now = todo.filter(forNow), rest = todo.filter(a => !forNow(a)), locked = all.filter(a => a.locked);
+  const used = all.filter(a => state.paid.has(a.id) && !a.id.startsWith('cerca:')); // a finished search has nothing to reopen
+  let y = PY + 40 - off;
+  const header = (s, col) => { text(s, PX + 14, y + 9, 11, col, 'left', DISPLAY); y += 21; };
+  const fitted = (s, maxW, size, weight) => { // shrink a little before cutting
+    ctx.font = `${weight} ${size}px ${SERIF}`;
+    while (ctx.measureText(s).width > maxW && size > 11.5) { size -= 0.5; ctx.font = `${weight} ${size}px ${SERIF}`; }
+    let t = s; while (ctx.measureText(t).width > maxW && t.length > 4) t = t.slice(0, -2);
+    return { s: t === s ? s : t + '…', size };
+  };
+  const over = h => mouse.x >= PX + 8 && mouse.x <= PX + PW - 8 && mouse.y >= y && mouse.y <= y + h;
+  const row = (a, important) => { // what helps now is white paper; the rest stays in the dark
+    const h = 34, fresh = state.toolNew.has(a.id), hov = over(h), ink = important ? INK : PAPER;
+    ctx.fillStyle = important ? (hov ? '#ffffff' : PAPER) : (hov ? '#2c2c2c' : INK); ctx.fillRect(PX + 9, y, PW - 18, h);
+    if (important) { ctx.fillStyle = RED; ctx.fillRect(PX + 9, y, 6, h); } else { ctx.strokeStyle = '#77746e'; ctx.lineWidth = 1.5; ctx.strokeRect(PX + 9, y, PW - 18, h); }
+    typeIcon(a.icon, PX + 29, y + 17, 17, ink);
+    const L = fitted(a.label, PW - 114, 13.5, 'bold');
+    text(L.s, PX + 46, y + 18, L.size, ink, 'left', SERIF, 'bold');
+    if (fresh) { ctx.fillStyle = RED; ctx.fillRect(PX + 3, y - 4, 31, 13); text('NOU', PX + 18.5, y + 3, 9, '#fff', 'center', DISPLAY); }
+    text(`${a.cost} min`, PX + PW - 18, y + 18, 13, ink, 'right', SANS, 'bold');
+    zone({ x: PX + 8, y, w: PW - 16, h, click: () => doAction(a) });
+    y += h + 4;
+  };
+  const small = a => {
+    const h = 24, col = a.locked ? '#77746e' : PAPER;
+    ctx.fillStyle = over(h) ? '#2c2c2c' : SOOT; ctx.fillRect(PX + 9, y, PW - 18, h);
+    if (a.locked) lockIcon(PX + 29, y + 12, 11, col); else typeIcon(a.icon, PX + 29, y + 12, 13, col);
+    const L = fitted(a.label, PW - 108, 12.5, '');
+    text(L.s, PX + 46, y + 13, L.size, col, 'left', SERIF);
+    if (!a.locked) text('Obrir', PX + PW - 18, y + 13, 11.5, GREY, 'right', SANS, 'bold');
+    zone({ x: PX + 8, y, w: PW - 16, h, click: () => doAction(a) });
+    y += h + 3;
+  };
+  header("PER A L'OBJECTIU D'ARA", PAPER);
+  if (now.length) now.forEach(a => row(a, true));
+  else {
+    const msg = all.some(a => forNow(a) && state.paid.has(a.id)) ? "Ja has obert les que tens per a això. Si et falta una dada, busca-la a les fitxes; si ja la tens, lliga les proves a «Hipòtesis»." : o.eines_buit;
+    const L = layoutRich(msg, PW - 36, 12, SANS); drawRich(L, PX + 18, y, 16, 12.5, GREY, SANS); y += L.length * 16 + 6;
+  }
+  if (rest.length) { y += 8; header('ALTRES EINES', GREY); rest.forEach(a => row(a, false)); }
+  if (used.length) { y += 8; header('JA CONSULTADES · GRATIS', GREY); used.forEach(small); }
+  if (locked.length) { y += 8; header('MÉS ENDAVANT', GREY); locked.forEach(small); }
+  return y;
+}
+function drawFile(off = 0) {
+  let y = PY + 44 - off;
+  const sec = (t) => { text(t, PX + 14, y, 12, PAPER, 'left', DISPLAY); ctx.fillStyle = '#55524d'; ctx.fillRect(PX + 14, y + 9, PW - 28, 1.5); y += 20; };
+  sec('PERSONES');
+  for (const [k, p] of Object.entries(C.persones)) if (known('persona:' + k)) { mugshot(k, PX + 16, y - 6, 29, 34, 1.5, PAPER); text(p.nom, PX + 54, y + 2, 14.5, PAPER, 'left', SANS, 'bold'); text(p.rol, PX + 54, y + 18, 12.5, GREY, 'left', SANS); y += 41; }
+  y += 4; sec('CRONOLOGIA');
+  const when = [];
+  for (const [id, set] of Object.entries(state.notedBy)) if (onBoard(id)) for (const k of set) if (k.startsWith('hora:')) { const t = k.slice(5), [hh, mm] = t.split(':').map(Number); when.push({ t, id, at: ((hh < (C.cronoCorte || 0) ? hh + 24 : hh) * 60) + mm }); }
+  when.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  if (!when.length) { text('Anota les hores de les fitxes i hi sortiran.', PX + 18, y, 12.5, GREY, 'left', SANS); y += 20; }
+  for (const w of when) {
+    const hov = mouse.x >= PX + 8 && mouse.x <= PX + PW - 8 && mouse.y >= y - 11 && mouse.y <= y + 9;
+    if (hov) { ctx.fillStyle = '#2c2c2c'; ctx.fillRect(PX + 8, y - 11, PW - 16, 20); }
+    text(w.t, PX + 18, y, 13, RED, 'left', MONO, 'bold');
+    ctx.font = `13px ${SANS}`; let t = plain(def(w.id).titol); while (ctx.measureText(t).width > PW - 100 && t.length > 4) t = t.slice(0, -2);
+    text(t === plain(def(w.id).titol) ? t : t + '…', PX + 70, y, 13, PAPER, 'left', SANS);
+    zone({ x: PX + 8, y: y - 11, w: PW - 16, h: 20, click: () => openReader(w.id) });
+    y += 21;
+  }
+  y += 4; sec('LLOCS');
+  for (const [k, l] of Object.entries(C.llocs)) if (known('lloc:' + k)) { text(l.nom, PX + 18, y, 14, PAPER, 'left', SANS); y += 20; }
+  y += 4; sec('MATRÍCULES');
+  const mats = [...state.known].filter(k => k.startsWith('matricula:'));
+  if (!mats.length) { text('Cap encara', PX + 18, y, 12.5, GREY, 'left', SANS); y += 20; }
+  mats.forEach((k, i) => plate(k.slice(10).replace(/(\d{4})(\w+)/, '$1 $2'), PX + 18 + (i % 3) * 78, y - 8 + Math.floor(i / 3) * 22));
+  y += Math.ceil(mats.length / 3) * 22;
+  y += 4; sec('TELÈFONS');
+  const mine = Object.entries(phones()).filter(([k]) => known('telefon:' + k));
+  for (const [, T] of mine) { text(T.nom, PX + 18, y, 14, PAPER, 'left', SANS); y += 20; }
+  if (!mine.length) { text('Cap encara', PX + 18, y, 12.5, GREY, 'left', SANS); y += 20; }
+  y += 8; sec('EL TEMPS');
+  const ls = layoutRich(`El rellotge del cas només avança quan fas una acció${MAPA ? ' o et desplaces' : ''}: no és temps real. Com menys hores de cas, millor puntuació (referència: ${fmtDur((tune.reference_hours + travelAllowance()) * 60)}). Cada pregunta d'un interrogatori resta temps i punts.`, PW - 36, 12.5, SANS);
+  drawRich(ls, PX + 18, y - 8, 16, 12.5, GREY, SANS);
+  return y - 8 + ls.length * 16;
+}
+function drawAccuse() {
+  const a = state.accuse; let y = PY + 50;
+  text('ACUSACIÓ', PX + 16, y, 22, PAPER, 'left', DISPLAY);
+  btn(PX + PW - 96, y - 14, 84, 28, 'Tornar', () => { state.tab = 'hyp'; }, INK, PAPER, false, 12);
+  y += 28; text(C.acusacio.pregunta || 'Qui conduïa el cotxe?', PX + 16, y, 15, PAPER, 'left', SANS, 'bold'); y += 14;
+  for (const [k, p] of Object.entries(C.persones)) if (p.acusable && known('persona:' + k)) {
+    const on = a.who === k; btn(PX + 16, y, PW - 32, 28, p.nom, () => { a.who = k; sfx.click(); }, on ? RED : INK, PAPER, false, 12); mugshot(k, PX + 19, y + 2, 21, 24, 1, PAPER); y += 33;
+  }
+  y += 8; text('Per què?', PX + 16, y, 15, PAPER, 'left', SANS, 'bold'); y += 14;
+  C.acusacio.motius.forEach((m, i) => { const on = a.motive === m.id, x = PX + 16 + (i % 2) * ((PW - 36) / 2 + 4); btn(x, y + Math.floor(i / 2) * 33, (PW - 36) / 2, 28, m.nom, () => { a.motive = m.id; sfx.click(); }, on ? RED : INK, PAPER, false, 11); });
+  y += Math.ceil(C.acusacio.motius.length / 2) * 33 + 8; text(`Proves (fins a ${tune.max_accuse_pieces}): arrossega-les del tauler`, PX + 16, y, 14, PAPER, 'left', SANS, 'bold'); y += 14;
+  zone({ x: PX + 8, y: y - 4, w: PW - 16, h: tune.max_accuse_pieces * 32 + 8, drop: addProof });
+  for (let i = 0; i < tune.max_accuse_pieces; i++) {
+    if (a.pieces[i]) chip(PX + 16, y, PW - 32, a.pieces[i], () => { a.pieces.splice(i, 1); });
+    else { ctx.strokeStyle = state.drag && state.drag.moved ? RED : '#8b8882'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.8; ctx.strokeRect(PX + 16, y, PW - 32, 28); ctx.setLineDash([]); }
+    y += 32;
+  }
+  y += 16;
+  btn(PX + 16, y, PW - 32, 40, "Presentar l'acusació", submitAccusation, RED, '#ffffff', false, 15);
+  y += 56;
+  drawRich(layoutRich("Una acusació és definitiva: si no s'aguanta, el cas es tanca malament.", PW - 32, 12.5, SANS), PX + 16, y, 16, 12.5, GREY, SANS);
+}
+
+// --- Overlays ---
+function sheet(x, y, w, h, dark = false) {
+  if (dark) {
+    ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(x + 13, y + 16, w, h);
+    ctx.fillStyle = INK; ctx.fillRect(x, y, w, h); ctx.strokeStyle = PAPER; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = PAPER; ctx.fillRect(x - 1, y - 5, w + 2, 7);
+  } else paperBox(x, y, w, h, { drop: 16, amp: 2.5 });
+  zone({ x, y, w, h, quiet: true, click: () => {} }); // swallow clicks on the sheet
+}
+function closeBtn(x, y) { btn(x, y, 96, 30, 'Tancar', () => { state.overlay = null; }, INK, PAPER, false, 12); }
+function drawOverlay() {
+  const O = state.overlay; if (!O) return;
+  ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(0, 0, W, H);
+  zone({ x: 0, y: 0, w: W, h: H, quiet: true, click: () => { if (O.kind === 'briefing') startCase(); else if (state.t - O.t0 > 0.3) state.overlay = null; } });
+  if (O.kind === 'briefing') return drawBriefing();
+  if (O.kind === 'reader') return drawReader(O.id);
+  if (O.kind === 'interrog') return drawInterrog(O.who);
+  if (O.kind === 'phone') return drawPhone();
+  if (O.kind === 'camera') return drawCamera(O.h);
+  if (O.kind === 'lab') return drawLab();
+  if (O.kind === 'hint') return drawHint(O.o);
+  if (O.kind === 'bin') return drawBinList();
+  if (O.kind === 'map') { state.overlay = null; return; } // a save from the first trial of the map
+}
+function drawBriefing() {
+  const [y, h] = C.briefingBox || [36, 648], x = 250, w = 780; sheet(x, y, w, h);
+  const victim = C.victima || { who: 'ramon', label: 'R. VIDAL' };
+  zones.pop(); zone({ x, y, w, h, click: startCase });
+  text('MOSSOS D\'ESQUADRA · UNITAT D\'INVESTIGACIÓ', x + 40, y + 40, 13, INK, 'left', MONO);
+  ctx.save(); ctx.translate(x + w - 100, y + 74); ctx.rotate(0.07); paperBox(-44, -54, 88, 112, { drop: 5, edge: INK, edgeW: 1.5, amp: 1 }); mugshot(victim.who, -38, -48, 76, 84); text(victim.label, 0, 47, 10, INK, 'center', DISPLAY); ctx.restore();
+  text(`Expedient ${C.expedient} · ${C.subtitol}`, x + 40, y + 62, 13, '#3a3835', 'left', MONO);
+  text(C.titol.toUpperCase(), x + 40, y + 100, 34, INK, 'left', DISPLAY);
+  let yy = y + 154;   // below the photo pinned to the corner
+  for (const p of C.briefing) { const L = layoutRich(p, w - 80, 17, SERIF); drawRich(L, x + 40, yy, 25, 17, '#0b0b0b', SERIF); yy += L.length * 25 + 12; }
+  yy += 6;
+  const L2 = layoutRich(`Ets l'analista del cas. El rellotge del cas comença ${fmtClock(0)} i només avança quan fas una acció (consultar, interrogar, enviar al laboratori). No és temps real: et puntuem per les hores de cas que necessites.`, w - 80, 15, SANS);
+  drawRich(L2, x + 40, yy, 21, 15, '#55524d', SANS); yy += L2.length * 21 + 14;
+  const room = y + h - 84 - yy, F = C.foto || { peu: 'C-59 · EL REVOLT DEL MOLÍ', draw: (px, py, pw, ph) => { if (RENDER_IMG.fitxa_ev_bici) ctx.drawImage(RENDER_IMG.fitxa_ev_bici, px, py, pw, ph); } };
+  if (room > 96) { // clipped to the file
+    const ph = Math.min(room - 14, 170), pw = ph * 16 / 9;
+    ctx.save(); ctx.translate(x + w / 2, yy + ph / 2 + 6); ctx.rotate(-0.018);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-pw / 2 - 1, -ph / 2 + 3, pw + 12, ph + 6);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(-pw / 2 - 6, -ph / 2 - 6, pw + 12, ph + 12);
+    ctx.fillStyle = INK; ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+    F.draw(-pw / 2, -ph / 2, pw, ph);
+    ctx.fillStyle = 'rgba(7,7,7,0.82)'; ctx.fillRect(-pw / 2, ph / 2 - 19, pw, 19);
+    text(F.peu, -pw / 2 + 8, ph / 2 - 9, 11, PAPER, 'left', MONO, 'bold');
+    ctx.restore();
+  }
+  btn(x + w / 2 - 140, y + h - 64, 280, 40, 'Obrir el tauler (Enter)', startCase, '#d3140a', '#ffffff', false, 16);
+}
+function startCase() {
+  if (!state.pendingStart) { state.overlay = null; return; }
+  state.pendingStart = false; state.overlay = null;
+  if (MAPA) { state.tab = 'tools'; return; } // the evidence waits where it was found
+  C.inicialsTauler.forEach((id, i) => addCard(id, 0.2 + i * tune.stagger_s));
+  for (const g of C.grups || []) g.cards.forEach((id, i) => Object.assign(onBoard(id), slotPos(g.slot + i)));
+}
+// The label beside each row, for as long as there is something in it still unread
+function drawGroups() {
+  for (const g of C.grups || []) {
+    if (!g.cards.some(id => { const c = onBoard(id); return c && !c.analysed; })) continue;
+    const p = slotBase(g.slot + g.cards.length), x = p.x + 6, y = p.y + 24;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-0.025);
+    ctx.font = `700 14px ${DISPLAY}`; const w = Math.max(150, ctx.measureText(g.nom).width + 54);
+    paperBox(0, 0, w, 52, { drop: 5, amp: 1.5 });
+    text('◂', 14, 27, 20, INK, 'left', SANS, 'bold');
+    text(g.nom, 36, 19, 14, INK, 'left', DISPLAY);
+    text(g.desc, 36, 37, 12.5, MUTED, 'left', SANS, 'bold');
+    ctx.restore();
+  }
+}
+function drawReader(id) {
+  const d = def(id), T = TYPE[d.tipus], ded = d.tipus === 'deduccio';
+  const who = !d.vinyeta && cardPerson(id), w = 700, tw = w - 70 - (who ? 132 : 0);
+  const titleL = headline(d.titol, tw, 23, 3);
+  // a police file is read as a form (label, value); everything else as running text
+  const rows = d.camps && d.camps.map(([label, value]) => ({ label, lines: layoutRich(value, tw - 112, 15.5, SERIF) }));
+  const bodyL = rows ? [] : layoutRich(d.text, tw, 17, SERIF);
+  const rowsH = rows ? rows.reduce((t, r) => t + r.lines.length * 21 + 9, 0) : 0;
+  const vh = d.vinyeta ? 230 : 0;
+  const ded2 = state.deds[id];
+  const pieceH = ded2 ? 26 + ded2.pieces.length * 32 : 0;
+  const h = Math.min(H - 40, 120 + titleL.length * 28 + vh + bodyL.length * 25 + rowsH + pieceH + 60);
+  const x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
+  sheet(x, y, w, h);
+  ctx.fillStyle = INK; ctx.fillRect(x + 14, y + 17, w - 28, 29);
+  typeIcon(d.tipus, x + 32, y + 32, 16, PAPER);
+  text(ded ? `DEDUCCIÓ · NIVELL ${d.nivell}${d.pistaFalsa ? ' · DESCARTA UNA PISTA' : ''}` : T.nom, x + 48, y + 33, 13, PAPER, 'left', DISPLAY);
+  if (who) mugshot(who, x + w - 147, y + 62, 112, 134, 2.5);
+  text(d.font || '', x + w - 28, y + 33, 11.5, GREY, 'right', MONO);
+  let yy = y + 58;
+  drawRich(titleL, x + 35, yy, 28, 23, INK, SANS, null, 9, 'bold'); yy += titleL.length * 28 + 8;
+  if (d.vinyeta) { const vx = x + (w - 409) / 2; ctx.fillStyle = INK; ctx.fillRect(vx + 5, yy + 7, 409, 218); framed(vx, yy, 409, 218, () => drawVignette(d.vinyeta, vx, yy, 409, 218), 4); yy += vh + 4; }
+  drawRich(bodyL, x + 35, yy, 25, 17, '#0b0b0b', SERIF, ded ? null : id); yy += bodyL.length * 25 + 10;
+  for (const r of rows || []) {
+    ctx.fillStyle = 'rgba(7,7,7,0.18)'; ctx.fillRect(x + 35, yy, tw, 1);
+    text(r.label, x + 35, yy + 15, 10.5, INK, 'left', DISPLAY);
+    drawRich(r.lines, x + 147, yy + 5, 21, 15.5, '#0b0b0b', SERIF, id);
+    yy += r.lines.length * 21 + 9;
+  }
+  if (ded2) {
+    text('Proves que hi ha a dins (clica-les per tornar-les a llegir):', x + 35, yy + 8, 13.5, INK, 'left', SANS, 'bold'); yy += 20;
+    for (const p of ded2.pieces) { chip(x + 35, yy, 420, p); zones[zones.length - 1].click = () => openReader(p); yy += 32; }
+  }
+  const h0 = state.activeHyp, c = onBoard(id);
+  if (state.overlay.warn) slab(state.overlay.warn, x + 41, y + h - 80, 12.5, { bg: RED, fg: '#ffffff', pad: 10, skew: 4 });
+  if (canBin(c)) btn(x + 428, y + h - 46, 142, 32, 'A la paperera', () => binCard(id), PAPER, INK, false, 11);
+  if (c && c.trashed) btn(x + 35, y + h - 46, 300, 32, 'Recupera-la al tauler', () => { restoreCard(id); state.overlay = null; }, INK, PAPER, false, 12);
+  else if (h0 && c && state.tab !== 'acc' && !(MAPA && state.tab === 'tools') && !exhausted(h0)) btn(x + 35, y + h - 46, 380, 32, `Posar a «${hypDef(h0).nom}»`, () => { state.overlay = null; state.tab = 'hyp'; state.moveOn = null; state.activeHyp = h0; addPiece(h0, id); }, '#d3140a', '#ffffff', false, 13);
+  else if (state.tab === 'acc' && c) btn(x + 35, y + h - 46, 300, 32, "Afegir a l'acusació", () => { state.overlay = null; addProof(id); }, '#d3140a', '#ffffff', false, 13);
+  closeBtn(x + w - 116, y + h - 46);
+}
+function drawHint(oid) {
+  const o = C.objectius.find(o => o.id === oid), n = state.hints[oid] || 0, w = 620, x = (W - w) / 2;
+  const blocks = o.pistes.slice(0, n).map(p => layoutRich(p, w - 80, 16, SERIF));
+  const h = 150 + blocks.reduce((s, b) => s + b.length * 23 + 12, 0) + 40, y = (H - h) / 2;
+  sheet(x, y, w, h);
+  text('PISTES', x + 30, y + 30, 19, INK, 'left', DISPLAY);
+  text(o.titol, x + 30, y + 56, 18, '#0b0b0b', 'left', SERIF, 'bold');
+  let yy = y + 78;
+  blocks.forEach((b, i) => { text(`${i + 1}.`, x + 30, yy + 11, 15, INK, 'left', SANS, 'bold'); drawRich(b, x + 52, yy, 23, 16, '#0b0b0b', SERIF); yy += b.length * 23 + 12; });
+  if (n < o.pistes.length) btn(x + 30, y + h - 50, 240, 32, `Una altra pista · ${tune.hint_min} min`, useHint, '#d3140a', '#ffffff', false, 13);
+  else text('No hi ha més pistes per a aquest objectiu.', x + 30, y + h - 34, 13, '#55524d', 'left', SANS);
+  closeBtn(x + w - 116, y + h - 50);
+}
+function drawToasts() {
+  const live = state.toasts.filter(t => (state.t - t.t0) / tune.toast_s <= 1);
+  const over = !!state.overlay || (MAPA && state.tab === 'tools'); // with a window, the map or a place on screen: one line along the bottom edge, clear of it
+  let y = BY + BH - 52;
+  for (const t of (over ? live.slice(-1) : [...live].reverse())) {
+    const p = (state.t - t.t0) / tune.toast_s;
+    const a = p < 0.08 ? p / 0.08 : p > 0.85 ? (1 - p) / 0.15 : 1;
+    const size = over ? 13 : 14, L = layoutRich(t.s, over ? 900 : 520, size, SANS, 'bold');
+    const w = over ? Math.max(...L.map(l => l.reduce((s, u) => Math.max(s, u.x + u.w), 0))) + 40 : 560;
+    const h = over ? 24 : L.length * 19 + 12, cx = over ? W / 2 : BX + BW / 2;
+    if (over) y = H - h - 3; else y -= h + 6;
+    ctx.globalAlpha = a; ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(cx - w / 2 + 5, y + 6, w, h); ctx.fillStyle = INK; ctx.fillRect(cx - w / 2, y, w, h); ctx.strokeStyle = PAPER; ctx.lineWidth = 2; ctx.strokeRect(cx - w / 2, y, w, h); ctx.fillStyle = t.kind === 'good' || t.kind === 'warn' ? RED : PAPER; ctx.fillRect(cx - w / 2, y, 8, h);
+    drawRich(over ? L.slice(0, 1) : L, cx - w / 2 + 20, y + (over ? 2 : 6), over ? 20 : 19, size, PAPER, SANS, null, 9, 'bold'); ctx.globalAlpha = 1;
+  }
+}
+function drawDragGhost() {
+  const D = state.drag; if (!D || !D.moved) return;
+  const c = onBoard(D.id); ctx.save(); ctx.translate(mouse.x, mouse.y); ctx.rotate(-0.07);
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(-CW / 2 + 12, -CH / 2 + 16, CW, CH);
+  if (c && c.analysed) cardFront(D.id, -CW / 2, -CH / 2, { seed: hashOf(D.id) });
+  else cardBack(def(D.id), -CW / 2, -CH / 2, hashOf(D.id)); // a face-down card gives nothing away
+  ctx.restore();
+}
+
+// ---- Pointer handling on the step -------------------------------------------------------
+function handlePointer() {
+  for (const ev of inputQ.splice(0)) {
+    if (ev.t === 'cancel') { state.drag = state.ptr = state.scrub = null; }
+    else if (ev.t === 'down') { state.drag = null; const z = zoneAt(ev.x, ev.y); state.ptr = { x0: ev.x, y0: ev.y, z }; if (z && z.scrub) { state.scrub = z.scrub; z.scrub(ev.x, ev.y); } if (z && z.drag) state.drag = { id: z.drag, from: z.dragFrom, moved: false, ox: ev.x, oy: ev.y }; }
+    else if (ev.t === 'move') { if (state.scrub && ev.held === 0) state.scrub = null; else if (state.scrub) state.scrub(ev.x, ev.y); else if (state.drag && !state.drag.moved && Math.hypot(ev.x - state.drag.ox, ev.y - state.drag.oy) > 6) state.drag.moved = true; }
+    else if (ev.t === 'up') {
+      const P = state.ptr; state.ptr = null;
+      if (state.scrub) { const end = state.scrub.end; state.scrub = null; if (end) end(ev.x, ev.y); continue; }
+      if (state.drag && state.drag.moved) {
+        const D = state.drag; state.drag = null;
+        const t = zoneAt(ev.x, ev.y, z => !!z.drop);
+        if (t) t.drop(D.id);
+        else if (ev.x >= PX && ev.y >= PY && !state.overlay) { // dropped on the folder, away from a slot or on another tab
+          if (state.tab === 'acc') addProof(D.id);
+          else if (state.moveOn ? (moveOnNow(), state.activeHyp) : state.activeHyp) { state.tab = 'hyp'; addPiece(state.activeHyp, D.id); }
+          else toast("Ara no hi ha cap pregunta oberta on posar-la.");
+        }
+        else if (boardMode() === 'free' && ev.x > BX && ev.x < BX + BW && ev.y > BY && ev.y < BY + BH) { const c = onBoard(D.id); c.x = clamp(ev.x - CW / 2, BX, BX + BW - CW); c.y = clamp(ev.y - CH / 2, BY + 8, BY + BH - CH); state.cards.push(state.cards.splice(state.cards.indexOf(c), 1)[0]); sfx.pin(); }
+        continue;
+      }
+      state.drag = null;
+      const U = zoneAt(ev.x, ev.y); // zones are rebuilt every frame: match by place, not by object
+      const same = P && P.z && U && (P.z.drag && U.drag === P.z.drag || U.x === P.z.x && U.y === P.z.y && U.w === P.z.w && U.h === P.z.h); // a card may be sliding
+      if (same && P.z.click && U.click) U.click();
+    }
+  }
+}
+
+const RESTART = { x: 100, y: 620, w: 250, h: 36 };
+const inBox = (b, p) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+const overRestart = p => inBox(RESTART, p);
+// a bad ending prints one page only, so it goes in the middle of the table
+const endShift = () => state.ending === 'correcte' ? 0 : (W - 760) / 2 - 60;
+const onPage = p => ({ x: p.x - endShift(), y: p.y });
+const END_MENU = { x: 364, y: 620, w: 160, h: 36 };
+const PAUSE_MENU = { x: 540, y: 450, w: 200, h: 40 };
+const PAUSE_NEW = { x: 540, y: 502, w: 200, h: 40 };
+let pauseDown = false; // resume needs a click that started on the pause screen
+function pause() { state.drag = state.ptr = state.scrub = null; pauseDown = false; scene = 'pause'; }
+
+// ---- Scenes -----------------------------------------------------------------------------------
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      drawDesk();
+      ctx.fillStyle = '#1a2a3c'; ctx.fillRect(40, 40, 1200, 330);
+      const items = [['Toyota C-HR (2 fars)', x => FIG.chr(x, 260, 170, 1, 2)], ['Toyota C-HR (1 far)', x => FIG.chr(x, 260, 170, 1, 1)], ['Toyota RAV4', x => FIG.rav4(x, 260, 160, 1)],
+        ['Camió de repartiment', x => FIG.van(x, 260, 170, 1)], ['Ciclista', x => FIG.cyclist(x, 260, 120, 1)], ['Empleada', x => FIG.person(x, 260, 110, '#55606b', null, true)], ['Home amb gos', x => { FIG.person(x - 20, 260, 100, '#4a5866'); FIG.dog(x + 25, 260, 70, -1); }]];
+      items.forEach(([n, f], i) => { const x = 120 + i * 170; f(x); text(n, x, 330, 14, '#e8f1f8', 'center', SANS, 'bold'); });
+      Object.keys(TYPE).forEach((k, i) => { const x = 110 + i * 150; ctx.fillStyle = '#f4f2ec'; ctx.fillRect(x - 60, 420, 120, 110); typeIcon(k, x, 465, 44, TYPE[k].col); text(TYPE[k].nom, x, 515, 12, '#0b0b0b', 'center', SANS, 'bold'); });
+      pushpin(110, 600, '#d3140a', 2); text('Xinxeta', 110, 640, 13, '#f4f2ec', 'center', SANS);
+      drawVignette('bici', 220, 560, 200, 112); drawVignette('restes', 440, 560, 200, 112); drawVignette('foto:llibreta', 660, 560, 200, 112); drawVignette('foto:esmorzar', 880, 560, 200, 112);
+    },
+  },
+  title: menuScene, // menu.js
+  play: {
+    update(dt) {
+      if (pressed('KeyP')) { pause(); return; }
+      state.t += dt; state.real += dt;
+      if (state.tab !== 'tools') state.toolNew.clear(); // «NOU» lasts for the visit that first showed it
+      if (state.moveOn && state.t >= state.moveOn.at) moveOnNow();
+      state.shownMin += (state.caseMin - state.shownMin) * Math.min(1, dt / tune.clock_roll_s * 4);
+      if (Math.abs(state.caseMin - state.shownMin) < 0.5) state.shownMin = state.caseMin;
+      if (MAPA && state.going) { state.shownMin = state.going.start; if (pressed('Escape') || pressed('Enter') || pressed('Space')) endTravel(); handlePointer(); return; } // on the road
+      if (pressed('Escape')) { if (state.overlay && state.overlay.kind === 'briefing') startCase(); else if (state.overlay) state.overlay = null; else if (state.folder) state.folder = null; else if (state.tab === 'acc') state.tab = 'hyp'; else if (MAPA && state.tab === 'tools' && !state.inside && state.at) arrive(state.at); }
+      if (pressed('Enter') && state.overlay && state.overlay.kind === 'briefing') startCase();
+      if (!state.overlay && !state.drag) { if (pressed('Digit1')) state.tab = 'hyp'; if (pressed('Digit2')) { if (MAPA && state.at) arrive(state.at); else { state.tab = 'tools'; state.inside = false; state.going = null; } } if (pressed('Digit3')) state.tab = 'file'; if (pressed('KeyH')) useHint(); if (pressed('KeyF')) cycleFolder(); }
+      for (const c of state.cards) if (!c.landed && state.t >= c.born + tune.card_drop_s * 0.8) { c.landed = true; sfx.pin(); }
+      handlePointer();
+    },
+    draw() {
+      lastHover = hoverId();
+      zones = [];
+      drawDesk(); drawLeft(); drawPanel(); drawTopBar(); lampLight(); drawOverlay(); drawToasts(); drawDragGhost(); if (MAPA) drawTravel(); filmGrain(clock.now());
+      const z = zoneAt(mouse.x, mouse.y);
+      canvas.style.cursor = state.drag && state.drag.moved ? 'grabbing' : z && !z.quiet && (z.click || z.drag) ? 'pointer' : 'default';
+    },
+  },
+  pause: {
+    update() {
+      if (pressed('KeyP') || pressed('Escape')) scene = 'play';
+      for (const ev of inputQ.splice(0)) { if (ev.t === 'down') pauseDown = true; else if (ev.t === 'up' && pauseDown) { if (inBox(PAUSE_MENU, ev)) toMenu(); else if (inBox(PAUSE_NEW, ev)) { askNewCase(); if (scene === 'pause') pauseDown = false; } else scene = 'play'; return; } }
+    },
+    draw() { scenes.play.draw(); ctx.fillStyle = 'rgba(0,0,0,0.86)'; ctx.fillRect(0, 0, W, H); ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.5; photo('gotes', 0, 0, W, H); ctx.restore(); rain(0, 0, W, H, 120, clock.now(), 0.16); slab('EN PAUSA', W / 2, H / 2 - 70, 56, { pad: 28, skew: 12, align: 'center' }); text('Fes clic o prem P per continuar', W / 2, H / 2 + 52, 21, PAPER, 'center', SANS); btn(PAUSE_MENU.x, PAUSE_MENU.y, PAUSE_MENU.w, PAUSE_MENU.h, 'Menú principal', () => {}, INK, PAPER, false, 13); btn(PAUSE_NEW.x, PAUSE_NEW.y, PAUSE_NEW.w, PAUSE_NEW.h, sureAboutNew() ? 'Segur? Clica-hi' : 'Comença de nou', () => {}, sureAboutNew() ? RED : INK, sureAboutNew() ? '#ffffff' : PAPER, false, 13); canvas.style.cursor = 'pointer'; },
+  },
+  results: {
+    update(dt) {
+      state.t += dt;
+      let go = pressed('Enter') && state.t - state.endT > 1;
+      for (const ev of inputQ.splice(0)) if (ev.t === 'up' && state.t - state.endT > 1) { if (overRestart(onPage(ev))) go = true; else if (inBox(END_MENU, onPage(ev))) return toMenu(); }
+      if (go) newCase();
+    },
+    draw() { // the next morning's paper
+      drawDesk();
+      const k = state.ending, F = C.finals[k], ok = k === 'correcte', ww = ok ? 640 : 760, dx = endShift();
+      ctx.save(); ctx.translate(dx, 0);
+      paperBox(60, 24, ww, 652, { drop: 14, amp: 2.5 });
+      const x = 100, pw = ok ? 560 : 680;
+      text(C.diari || 'EL DIARI DEL REVOLT', 60 + ww / 2, 62, 34, INK, 'center', DISPLAY);
+      ctx.fillStyle = INK; ctx.fillRect(x - 20, 86, ww - 40, 4); ctx.fillRect(x - 20, 93, ww - 40, 1.5);
+      text(`EXPEDIENT ${C.expedient} · RESOLUCIÓ`, x, 110, 12, MUTED, 'left', MONO);
+      let size = 40; ctx.font = `900 ${size}px ${DISPLAY}`; while (ctx.measureText(F.titol.toUpperCase()).width > pw && size > 24) ctx.font = `900 ${--size}px ${DISPLAY}`;
+      text(F.titol.toUpperCase(), x, 150, size, INK, 'left', DISPLAY, '900');
+      let y = 184; const L = layoutRich(F.text + (ok && F.epileg ? ' ' + F.epileg : ''), pw, 16, SERIF); drawRich(L, x, y, 23, 16, '#0b0b0b', SERIF); y += L.length * 23 + 18;
+      ctx.fillStyle = INK; ctx.fillRect(x, y - 12, pw, 1.5); y += 6;
+      text(`Temps del cas: ${fmtDur(state.caseMin)}  (referència ${fmtDur((tune.reference_hours + travelAllowance()) * 60)})`, x, y, 16, '#0b0b0b', 'left', SANS, 'bold'); y += 24;
+      text(`Temps real: ${fmtReal(state.real)} · preguntes: ${state.questions} · intents fallits: ${state.wrong} · pistes: ${state.hintsUsed}`, x, y, 14, '#3a3835', 'left', SANS); y += 30;
+      if (ok) { for (let i = 0; i < 3; i++) star(x + 16 + i * 40, y + 6, 15, i < state.stars); text(`Puntuació: ${state.score}`, x + 140, y + 6, 24, '#d3140a', 'left', DISPLAY, '900'); y += 40; }
+      else { const L2 = layoutRich('El cas es tanca aquí. Torna a començar per resoldre\'l: les fitxes, el temps i les pistes es reinicien.', pw - 180, 14, SANS); drawRich(L2, x, y, 20, 14, '#3a3835', SANS); }
+      const face = ok ? C.acusacio.culpable : state.accuse.who;
+      if (face && C.persones[face]) { ctx.save(); ctx.translate(60 + ww - 100, 578); ctx.rotate(0.05); paperBox(-62, -78, 124, 156, { drop: 6, edge: INK, edgeW: 1.5, amp: 1 }); mugshot(face, -55, -71, 110, 122); text(C.persones[face].nom.split(' ').slice(0, 2).join(' ').toUpperCase(), 0, 65, 13, INK, 'center', SANS, 'bold'); ctx.restore(); }
+      const p = clamp((state.t - state.endT) / 0.5, 0, 1), sk = 2.2 - ease(p) * 1.2;
+      ctx.save(); ctx.translate(ok ? 480 : 560, ok ? 560 : 560); ctx.scale(sk, sk); stampMark(F.tag, 0, 0, ok ? 27 : 22, -0.14, RED, clamp(p * 2, 0, 1)); ctx.restore();
+      if (ok) {
+        paperBox(730, 24, 500, 652, { drop: 14, amp: 2.5 });
+        text('QUÈ VA PASSAR', 760, 62, 27, INK, 'left', DISPLAY); ctx.fillStyle = INK; ctx.fillRect(760, 84, 440, 3);
+        let yy = 100;
+        C.relat.forEach(([t, s], i) => {
+          const a = clamp((state.t - state.endT - 0.6 - i * 0.35) / 0.4, 0, 1); ctx.globalAlpha = a;
+          ctx.fillStyle = RED; ctx.fillRect(748, yy + 5, 6, 10);
+          text(t, 760, yy + 10, 12.5, '#d3140a', 'left', MONO);
+          const LL = layoutRich(s, 430, 14, SERIF); drawRich(LL, 760, yy + 20, 19, 14, '#0b0b0b', SERIF); yy += 30 + LL.length * 19;
+          ctx.globalAlpha = 1;
+        });
+      }
+      ctx.restore();
+      vignette(0.4); filmGrain(clock.now());
+      btn(RESTART.x + dx, RESTART.y, RESTART.w, RESTART.h, 'Torna a començar (Enter)', () => {}, '#d3140a', '#ffffff', false, 15);
+      btn(END_MENU.x + dx, END_MENU.y, END_MENU.w, END_MENU.h, 'Menú', () => {}, PAPER, INK, false, 14);
+      canvas.style.cursor = overRestart(onPage(mouse)) || inBox(END_MENU, onPage(mouse)) ? 'pointer' : 'default';
+    },
+  },
+};
+
+// which colour of the jazz fits what is on screen
+function musicMood() {
+  if (scene === 'results') return 'end';
+  if (scene !== 'play') return 'calm';
+  const k = state.search && state.search.key;
+  if (k && searching(k)) return 'search';
+  return state.overlay && state.overlay.kind === 'interrog' ? 'interview' : 'calm';
+}
+
+// ---- Loop -----------------------------------------------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  music.mood(musicMood()); music.tick(STEP);
+  if (pressed('KeyN')) { music.next(); hit.delete('KeyN'); }
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+function drawFrame() { if (scene !== 'play') zones = []; scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+if (scene === 'play' && params.get('scene')) { playing = true; startCase(); }
+if (!params.get('scene')) restore();   // pick up where you left off
+keepSaving();
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
