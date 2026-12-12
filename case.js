@@ -261,7 +261,7 @@ window.CASE = {
 
   // An answer that evidence can break: what you can show, and what happens
   mentides: {
-    sergi: [{ prova: 'ev_decl_sergi_casa', frase: [1, 0], conn: 'f_mentida', trenca: ['ev_cam_0712'],
+    sergi: [{ prova: 'ev_decl_sergi_casa', conn: 'f_mentida', trenca: ['ev_cam_0712'],
       reaccio: "(Es queda mirant la imatge una bona estona. S'eixuga el front.) «Vull parlar amb un advocat.»",
       no: { ev_cam_0724: "«El meu far es va trencar divendres. De C-HR grisos n'hi ha molts, i aquí ni es veu la matrícula.»" } }],
   },

@@ -94,15 +94,15 @@ const PORT_FALTA = {
 // The answers that evidence can break, as with the first case's «A casa, dormint»
 const PORT_MENTIDES = {
   marc: [
-    { prova: 'ev_decl_marc_dijous', frase: [1], conn: 'f_mentida', trenca: ['ev_trucada_marc_roure_m', 'ev_trucada_roure_marc_m', 'ev_trucada_marc_roure', 'ev_trucada_roure_marc'],
+    { prova: 'ev_decl_marc_dijous', conn: 'f_mentida', trenca: ['ev_trucada_marc_roure_m', 'ev_trucada_roure_marc_m', 'ev_trucada_marc_roure', 'ev_trucada_roure_marc'],
       reaccio: '(Mira el paper i es queda blanc.) «Aquest número… No sé de qui és. Vull un advocat.»', tancat: 'Marc ha demanat un advocat. El que ja ha dit continua valent.' },
-    { prova: 'ev_decl_marc_dijous', frase: [1], conn: 'f_mentida_alex', trenca: ['gen:int:marc:0', 'gen:int:marc:2'],
+    { prova: 'ev_decl_marc_dijous', conn: 'f_mentida_alex', trenca: ['gen:int:marc:0', 'gen:int:marc:2'],
       reaccio: "(Triga a contestar.) «Era l'Àlex. Parlàvem cada dia, no hi he caigut.»", tancat: "Marc no vol dir res més d'aquell dia." },
-    { prova: 'ev_decl_marc', frase: [0], conn: 'f_contradiccio', trenca: ['f_deute'],
+    { prova: 'ev_decl_marc', conn: 'f_contradiccio', trenca: ['f_deute'],
       reaccio: '(Es passa la mà per la cara.) «Això era cosa entre ell i jo.»', tancat: 'Marc no vol dir res més dels diners.' },
   ],
   roure: [
-    { prova: 'ev_decl_roure', frase: [0], conn: 'f_albanes', trenca: ['ev_contracte_lloguer', 'f_seat', 'f_seat_moll'],
+    { prova: 'ev_decl_roure', conn: 'f_albanes', trenca: ['ev_contracte_lloguer', 'f_seat', 'f_seat_moll'],
       reaccio: '(Aparta el contracte amb dos dits.) «El meu advocat. Ara.»', tancat: 'Roure ha demanat el seu advocat. El que ja ha dit continua valent.' },
   ],
 };

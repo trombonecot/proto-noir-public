@@ -8,7 +8,6 @@ window.CONFIG = {
   // The clock: what each action costs in case minutes (the MVP's costos)
   wrong_attempt_min: { value: 10, min: 0, max: 60, step: 5 },   // a failed "Comprovar"
   hint_min: { value: 15, min: 0, max: 60, step: 5 },            // each hint
-  press_min: { value: 5, min: 0, max: 30, step: 1 },             // pressing a sentence or showing a card to a suspect, in an interview
   camera_search_min: { value: 30, min: 0, max: 120, step: 5 },  // look for cameras at a place
   recording_min: { value: 20, min: 0, max: 120, step: 5 },      // watch one hour of footage
   plate_min: { value: 15, min: 0, max: 60, step: 5 },           // plate lookup
