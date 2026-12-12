@@ -56,7 +56,7 @@ const FONT = SERIF;
 const TITLE = 'El revolt del Molí';
 const CONTROLS = [
   'Clic a una fitxa: girar-la i llegir-la',
-  'Clic a una dada subratllada: anotar-la a l\'expedient',
+  'Clic a una dada en vermell: obrir-la a l\'expedient',
   'Arrossegar fitxes a una hipòtesi, i «Comprovar»',
   'Esc: tancar · F: carpetes · P: pausa · M: so',
 ];
@@ -184,7 +184,7 @@ function layoutRich(s, maxW, size, font = SERIF, weight = '') {
   const lines = [[]]; let x = 0;
   for (const u of units) {
     if (u.sp) { if (x > 0) { const w = ctx.measureText(' ').width; lines[lines.length - 1].push({ s: ' ', sp: true, x, w }); x += w; } continue; }
-    ctx.font = `${u.tok ? 'bold' : weight} ${size}px ${font}`; // data is drawn bold, so measure it bold
+    ctx.font = `${u.tok && UNLOCK[u.tok.kind] ? 'bold' : weight} ${size}px ${font}`; // the red data (the ones that open things) is drawn bold, so measure it bold
     const w = ctx.measureText(u.s).width; ctx.font = `${weight} ${size}px ${font}`;
     if (x + w > maxW && x > 0) { const L = lines[lines.length - 1]; if (L.length && L[L.length - 1].sp) L.pop(); lines.push([]); x = 0; }
     lines[lines.length - 1].push({ ...u, x, w }); x += w;
@@ -200,7 +200,7 @@ function drawRich(lines, x, y, lh, size, color, font = SERIF, cardId = null, max
     L.forEach((u, ui) => {
       let s = u.s;
       if (li === maxLines - 1 && lines.length > maxLines && ui === L.length - 1) s += '…';
-      if (u.tok && cardId) {
+      if (u.tok && cardId && UNLOCK[u.tok.kind]) {
         const noted = notedOn(cardId, u.tok.key), unlock = UNLOCK[u.tok.kind];
         const hov = mouse.x >= x + u.x && mouse.x <= x + u.x + u.w && Math.abs(mouse.y - yy) < lh / 2;
         if (hov) { ctx.fillStyle = 'rgba(211,20,10,0.2)'; ctx.fillRect(x + u.x - 2, yy - lh / 2 + 2, u.w + 4, lh - 4); }
@@ -211,7 +211,12 @@ function drawRich(lines, x, y, lh, size, color, font = SERIF, cardId = null, max
         ctx.setLineDash(noted ? [] : [3, 2]); ctx.beginPath(); ctx.moveTo(x + u.x, yy + size * 0.6); ctx.lineTo(x + u.x + u.w, yy + size * 0.6); ctx.stroke(); ctx.setLineDash([]);
         ctx.font = `${weight} ${size}px ${font}`;
         zone({ x: x + u.x - 2, y: yy - lh / 2, w: u.w + 10, h: lh, click: () => noteToken(cardId, u.tok) });
-      } else { ctx.fillStyle = color; if (u.tok) ctx.font = `bold ${size}px ${font}`; ctx.fillText(s, x + u.x, yy); if (u.tok) ctx.font = `${weight} ${size}px ${font}`; }
+      } else {
+        // only the red data is clickable; the rest is plain text, and an hour is put in the timeline by reading the card
+        const bold = u.tok && UNLOCK[u.tok.kind];
+        if (u.tok && cardId && u.tok.kind === 'hora') (state.notedBy[cardId] = state.notedBy[cardId] || new Set()).add(u.tok.key);
+        ctx.fillStyle = color; if (bold) ctx.font = `bold ${size}px ${font}`; ctx.fillText(s, x + u.x, yy); if (bold) ctx.font = `${weight} ${size}px ${font}`;
+      }
     });
   });
   return Math.min(lines.length, maxLines) * lh;
@@ -959,7 +964,7 @@ function drawCard(c, hover) {
     cardBack(d, x, y, seed);
     if (Math.floor(state.t * 2.5) % 2 === 0) { ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x + CW - 3, y + 3, 6.5, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); }
   } else {
-    cardFront(c.id, x, y, { inside, uses: usedIn(c.id), notes: state.notedBy[c.id] ? state.notedBy[c.id].size : 0, seed });
+    cardFront(c.id, x, y, { inside, uses: usedIn(c.id), notes: state.notedBy[c.id] ? [...state.notedBy[c.id]].filter(k => UNLOCK[k.split(':')[0]]).length : 0, seed });
     if (state.deds[c.id] && state.t > state.stamps.find(s => s.id === c.id)?.t0 + tune.stamp_s) stampMark('DEMOSTRAT', x + CW - 42, y + CH - 12, 10.5, -0.08);
   }
   if (inPieces(c.id)) { ctx.strokeStyle = PAPER; ctx.lineWidth = 3.5; ctx.strokeRect(x - 6, y - 6, CW + 12, CH + 12); }
@@ -1010,7 +1015,7 @@ function drawBoard() {
     ctx.save(); ctx.translate(clamp(c.x + CW / 2, BX + 140, BX + BW - 140), clamp(c.y + CH / 2, BY + 40, BY + BH - 40)); ctx.scale(k, k); stampMark('DEMOSTRAT', 0, 0, 36, -0.18, RED, a); ctx.restore();
   }
   // first-minute teaching line
-  const tips = C.tips || ['Fes clic a una fitxa per girar-la i llegir-la.', 'Clica les dades subratllades d\'una fitxa per anotar-les.', 'Arrossega fitxes a la hipòtesi de la dreta i prem «Comprovar».'];
+  const tips = C.tips || ['Fes clic a una fitxa per girar-la i llegir-la.', 'Clica les dades en vermell d\'una fitxa: obren fonts noves a l\'expedient.', 'Arrossega fitxes a la hipòtesi de la dreta i prem «Comprovar».'];
   const empty = MAPA && !state.cards.length;
   if ((empty || state.tutorial < 3) && !state.overlay) {
     const s = empty ? "Prem «On vas?», a dalt, i vés a l'escena del crim." : tips[state.tutorial]; ctx.font = `700 17px ${SANS}`; const w = ctx.measureText(s).width + 44;
@@ -1269,7 +1274,7 @@ function drawFile(off = 0) {
   const when = [];
   for (const [id, set] of Object.entries(state.notedBy)) if (onBoard(id)) for (const k of set) if (k.startsWith('hora:')) { const t = k.slice(5), [hh, mm] = t.split(':').map(Number); when.push({ t, id, at: ((hh < (C.cronoCorte || 0) ? hh + 24 : hh) * 60) + mm }); }
   when.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
-  if (!when.length) { text('Anota les hores de les fitxes i hi sortiran.', PX + 18, y, 12.5, GREY, 'left', SANS); y += 20; }
+  if (!when.length) { text('Les hores de les fitxes que llegeixis hi sortiran soles.', PX + 18, y, 12.5, GREY, 'left', SANS); y += 20; }
   for (const w of when) {
     const hov = mouse.x >= PX + 8 && mouse.x <= PX + PW - 8 && mouse.y >= y - 11 && mouse.y <= y + 9;
     if (hov) { ctx.fillStyle = '#2c2c2c'; ctx.fillRect(PX + 8, y - 11, PW - 16, 20); }

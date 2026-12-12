@@ -67,7 +67,7 @@ function drawTable() {
     note: T.h ? (answered(T.h) ? '' : 'Quines ho demostren? No totes serveixen.') : '',
     empty: T.h ? `Encara no has llegit res sobre això. Obre les que acaben d'arribar, o busca més proves ${lookWhere()}.` : `Ara no tens cap pregunta oberta. Busca proves noves ${lookWhere()}.`,
   }];
-  if (T.news.length) blocks.push({ cards: T.news, title: 'Acabades d\'arribar', note: 'Llegeix-les i anota el que va subratllat.' });
+  if (T.news.length) blocks.push({ cards: T.news, title: 'Acabades d\'arribar', note: 'Llegeix-les i clica el que va en vermell.' });
   const end = layoutBlocks(blocks);
   drawCabinet(T.away, end);
 }

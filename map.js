@@ -356,7 +356,7 @@ function drawDoings(x, y, w, key) {
   list.forEach((a, i) => actionTile(a, ix + (i % cols) * (cw + 10), yy + Math.floor(i / cols) * (h + 8), cw, h));
   yy += Math.ceil(list.length / cols) * (h + 8);
   if (!list.length) {
-    drawRich(layoutRich(key === 'comissaria' ? "Aquí encara no hi tens res. Anota les dades subratllades de les proves." : 'Aquí no hi ha res més a fer.', iw, 14, SANS), ix, yy, 20, 14, GREY, SANS);
+    drawRich(layoutRich(key === 'comissaria' ? "Aquí encara no hi tens res. Clica les dades en vermell de les proves." : 'Aquí no hi ha res més a fer.', iw, 14, SANS), ix, yy, 20, 14, GREY, SANS);
   }
   drawNext(ix, y + BH - 62, iw, key, all);
 }
