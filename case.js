@@ -3,7 +3,7 @@
 // Date: 2026-12-07
 // The case, ported from the MVP's src/cases/revolt-moli.json (assisnat-navegador) and cut to
 // one board. Data only: the game reads every name, text and rule from here.
-// Rich text: [[persona:id|label]] [[lloc:id|label]] [[matricula:8830 JNF]] [[telefon:id|label]]
+// Rich text: [[persona:id|label]] [[lloc:id|label]] [[matricula:8830 JAF]] [[telefon:id|label]]
 // unlock things when clicked; [[hora:..]] and [[dada:..]] are notes only.
 window.CASE = {
   expedient: '2026/1203',
@@ -21,7 +21,7 @@ window.CASE = {
     ramon: { nom: 'Ramon Vidal Bosch', rol: 'Víctima · propietari de la ferreteria', acusable: false },
     nuria: { nom: 'Núria Vidal Ferrer', rol: 'Filla de la víctima', acusable: true },
     toni: { nom: 'Toni Garriga Soler', rol: 'Veí de la víctima', acusable: true },
-    sergi: { nom: 'Sergi Pujades Casals', rol: 'Titular del Toyota C-HR 8830 JNF', acusable: true },
+    sergi: { nom: 'Sergi Pujades Casals', rol: 'Titular del Toyota C-HR 8830 JAF', acusable: true },
   },
   llocs: {
     revolt: { nom: 'Revolt del Molí · C-59', desc: 'Revolt tancat entre Castellterçol i Sant Quirze Safaja. Sense enllumenat.' },
@@ -41,9 +41,9 @@ window.CASE = {
 
     // Camera stills (the JSON's titles stay: they are not lines of a source)
     ev_cam_0712: { tipus: 'foto', font: 'CAM-01 · Benzinera', titol: 'Carretera · 07:09-07:12', vinyeta: 'cam:0712',
-      text: "CAM-01 · Dg 08/11 · [[hora:07:09]]: un ciclista amb mallot groc i llum vermella al seient passa per la carretera en direcció a Sant Quirze Safaja. [[hora:07:12]]: un Toyota C-HR gris passa en la mateixa direcció, amb els dos fars encesos. El fanal de l'entrada il·lumina la placa: [[matricula:8830 JNF]]." },
+      text: "CAM-01 · Dg 08/11 · [[hora:07:09]]: un ciclista amb mallot groc i llum vermella al seient passa per la carretera en direcció a Sant Quirze Safaja. [[hora:07:12]]: un Toyota C-HR gris passa en la mateixa direcció, amb els dos fars encesos. El fanal de l'entrada il·lumina la placa: [[matricula:8830 JAF]]." },
     ev_cam_toni: { tipus: 'foto', font: 'CAM-01 · Benzinera', titol: 'Tot terreny al sortidor', vinyeta: 'cam:0713',
-      text: "CAM-01 · Dg 08/11 · [[hora:07:13]]: un Toyota RAV4 gris s'atura al sortidor 2. En baixa un home corpulent amb jaqueta taronja i gorra de camuflatge, que reposta i entra a la botiga de la benzinera. [[hora:07:27]]: el vehicle surt en direcció a Moià. Matrícula [[matricula:4471 KLM]]." },
+      text: "CAM-01 · Dg 08/11 · [[hora:07:13]]: un Toyota RAV4 gris s'atura al sortidor 2. En baixa un home corpulent amb jaqueta taronja i gorra de camuflatge, que reposta i entra a la botiga de la benzinera. [[hora:07:27]]: el vehicle surt en direcció a Moià. Matrícula [[matricula:4471 KAM]]." },
     ev_cam_0724: { tipus: 'foto', font: 'CAM-01 · Benzinera', titol: 'Carretera · 07:24', vinyeta: 'cam:0724',
       text: "CAM-01 · Dg 08/11 · [[hora:07:24]]: un Toyota C-HR gris passa per la carretera en direcció al poble. Només té un far encès, l'esquerre. Matrícula il·legible per l'enlluernament del far." },
     cam_0641: { tipus: 'foto', font: 'CAM-01 · Benzinera', titol: 'Carretera · 06:41', vinyeta: 'cam:0641',
@@ -54,23 +54,23 @@ window.CASE = {
       text: "CAM-01 · Dg 08/11 · [[hora:07:35]]: un home amb un gos passa per la vorera en direcció al poble." },
 
     // Records
-    ev_titular_8830: { tipus: 'registre', font: 'DGT · consulta de matrícula', titol: 'Informe de titularitat · 8830 JNF',
+    ev_titular_8830: { tipus: 'registre', font: 'DGT · consulta de matrícula', titol: 'Informe de titularitat · 8830 JAF',
       text: "Toyota C-HR gris · Titular: [[persona:sergi|Sergi Pujades Casals]] · C/ del Prat, 9, Castellterçol." },
-    titular_4471: { tipus: 'registre', font: 'DGT · consulta de matrícula', titol: 'Informe de titularitat · 4471 KLM',
+    titular_4471: { tipus: 'registre', font: 'DGT · consulta de matrícula', titol: 'Informe de titularitat · 4471 KAM',
       text: "Toyota RAV4 gris · Titular: [[persona:toni|Toni Garriga Soler]] · Ctra. de Granera, 4, Castellterçol." },
     'fitxa:ramon': { tipus: 'document', font: 'Fitxa policial', titol: 'Fitxa policial · Ramon Vidal Bosch',
       camps: [["EDAT", "63 anys"], ["DNI", "3•••••28-K"], ["ADREÇA", "C/ de la Bauma, 21, Castellterçol"], ["ESTAT CIVIL", "Vidu"], ["PROFESSIÓ", "Comerciant (Ferreteria Vidal)"], ["VEHICLES", "cap"], ["ANTECEDENTS", "cap"], ["NOTES", "Propietari de la Ferreteria Vidal, al carrer Major de Castellterçol, des del 1991. Denunciant en unes diligències per agressió lleu (setembre del 2026)."]],
       text: "Ramon Vidal Bosch · 63 anys · DNI 3•••••28-K · C/ de la Bauma, 21, Castellterçol · Vidu · Comerciant (Ferreteria Vidal). Vehicles: cap. Antecedents: cap. Propietari de la Ferreteria Vidal, al carrer Major de Castellterçol, des del 1991. Denunciant en unes diligències per agressió lleu (setembre del 2026)." },
     'fitxa:nuria': { tipus: 'document', font: 'Fitxa policial', titol: 'Fitxa policial · Núria Vidal Ferrer',
-      camps: [["EDAT", "36 anys"], ["DNI", "4•••••90-S"], ["ADREÇA", "C/ de les Joies, 5, Moià"], ["ESTAT CIVIL", "Casada"], ["PROFESSIÓ", "Infermera (CAP de Moià)"], ["TELÈFON", "[[dada:659 301 774]]"], ["VEHICLES", "[[matricula:2196 HZT]] · Seat León blanc"], ["ANTECEDENTS", "cap"], ["NOTES", "Filla única de la víctima. Viu a Moià amb la seva parella i dues filles."]],
-      text: "Núria Vidal Ferrer · 36 anys · DNI 4•••••90-S · C/ de les Joies, 5, Moià · Casada · Infermera (CAP de Moià) · Tel. [[dada:659 301 774]]. Vehicles: [[matricula:2196 HZT]] · Seat León blanc. Antecedents: cap. Filla única de la víctima. Viu a Moià amb la seva parella i dues filles." },
+      camps: [["EDAT", "36 anys"], ["DNI", "4•••••90-S"], ["ADREÇA", "C/ de les Joies, 5, Moià"], ["ESTAT CIVIL", "Casada"], ["PROFESSIÓ", "Infermera (CAP de Moià)"], ["TELÈFON", "[[dada:555 301 774]]"], ["VEHICLES", "[[matricula:2196 HAT]] · Seat León blanc"], ["ANTECEDENTS", "cap"], ["NOTES", "Filla única de la víctima. Viu a Moià amb la seva parella i dues filles."]],
+      text: "Núria Vidal Ferrer · 36 anys · DNI 4•••••90-S · C/ de les Joies, 5, Moià · Casada · Infermera (CAP de Moià) · Tel. [[dada:555 301 774]]. Vehicles: [[matricula:2196 HAT]] · Seat León blanc. Antecedents: cap. Filla única de la víctima. Viu a Moià amb la seva parella i dues filles." },
     'fitxa:toni': { tipus: 'document', font: 'Fitxa policial', titol: 'Fitxa policial · Toni Garriga Soler',
-      camps: [["EDAT", "58 anys"], ["DNI", "3•••••65-B"], ["ADREÇA", "Ctra. de Granera, 4, Castellterçol"], ["ESTAT CIVIL", "Casat"], ["PROFESSIÓ", "Paleta autònom"], ["TELÈFON", "[[dada:687 220 941]]"], ["VEHICLES", "[[matricula:4471 KLM]] · Toyota RAV4 gris"], ["ANTECEDENTS", "09/2026, agressió lleu (denúncia d'un veí per una tanca), judici per delicte lleu pendent"], ["NOTES", "Caçador federat. Veí confrontant de la víctima pels horts de la carretera de Granera."]],
-      text: "Toni Garriga Soler · 58 anys · DNI 3•••••65-B · Ctra. de Granera, 4, Castellterçol · Casat · Paleta autònom · Tel. [[dada:687 220 941]]. Vehicles: [[matricula:4471 KLM]] · Toyota RAV4 gris. Antecedents: 09/2026, agressió lleu (denúncia d'un veí per una tanca), judici per delicte lleu pendent. Caçador federat. Veí confrontant de la víctima pels horts de la carretera de Granera." },
+      camps: [["EDAT", "58 anys"], ["DNI", "3•••••65-B"], ["ADREÇA", "Ctra. de Granera, 4, Castellterçol"], ["ESTAT CIVIL", "Casat"], ["PROFESSIÓ", "Paleta autònom"], ["TELÈFON", "[[dada:555 220 941]]"], ["VEHICLES", "[[matricula:4471 KAM]] · Toyota RAV4 gris"], ["ANTECEDENTS", "09/2026, agressió lleu (denúncia d'un veí per una tanca), judici per delicte lleu pendent"], ["NOTES", "Caçador federat. Veí confrontant de la víctima pels horts de la carretera de Granera."]],
+      text: "Toni Garriga Soler · 58 anys · DNI 3•••••65-B · Ctra. de Granera, 4, Castellterçol · Casat · Paleta autònom · Tel. [[dada:555 220 941]]. Vehicles: [[matricula:4471 KAM]] · Toyota RAV4 gris. Antecedents: 09/2026, agressió lleu (denúncia d'un veí per una tanca), judici per delicte lleu pendent. Caçador federat. Veí confrontant de la víctima pels horts de la carretera de Granera." },
     'fitxa:sergi': { tipus: 'document', font: 'Fitxa policial', titol: 'Fitxa policial · Sergi Pujades Casals',
-      camps: [["EDAT", "41 anys"], ["DNI", "4•••••37-M"], ["ADREÇA", "C/ del Prat, 9, Castellterçol"], ["ESTAT CIVIL", "Separat"], ["PROFESSIÓ", "Encarregat de botiga (Ferreteria Vidal)"], ["TELÈFON", "[[dada:638 214 590]]"], ["VEHICLES", "[[matricula:8830 JNF]] · Toyota C-HR gris"], ["ANTECEDENTS", "cap"], ["NOTES", "Treballa a la Ferreteria Vidal de Castellterçol des del 2015. Consta en dos procediments de reclamació de deutes d'una entitat de crèdit (2025)."]],
-      text: "Sergi Pujades Casals · 41 anys · DNI 4•••••37-M · C/ del Prat, 9, Castellterçol · Separat · Encarregat de botiga (Ferreteria Vidal) · Tel. [[dada:638 214 590]]. Vehicles: [[matricula:8830 JNF]] · Toyota C-HR gris. Antecedents: cap. Treballa a la Ferreteria Vidal de Castellterçol des del 2015. Consta en dos procediments de reclamació de deutes d'una entitat de crèdit (2025)." },
-    'mat:2196HZT': { tipus: 'registre', font: 'DGT · consulta de matrícula', titol: 'Informe de titularitat · 2196 HZT',
+      camps: [["EDAT", "41 anys"], ["DNI", "4•••••37-M"], ["ADREÇA", "C/ del Prat, 9, Castellterçol"], ["ESTAT CIVIL", "Separat"], ["PROFESSIÓ", "Encarregat de botiga (Ferreteria Vidal)"], ["TELÈFON", "[[dada:555 214 590]]"], ["VEHICLES", "[[matricula:8830 JAF]] · Toyota C-HR gris"], ["ANTECEDENTS", "cap"], ["NOTES", "Treballa a la Ferreteria Vidal de Castellterçol des del 2015. Consta en dos procediments de reclamació de deutes d'una entitat de crèdit (2025)."]],
+      text: "Sergi Pujades Casals · 41 anys · DNI 4•••••37-M · C/ del Prat, 9, Castellterçol · Separat · Encarregat de botiga (Ferreteria Vidal) · Tel. [[dada:555 214 590]]. Vehicles: [[matricula:8830 JAF]] · Toyota C-HR gris. Antecedents: cap. Treballa a la Ferreteria Vidal de Castellterçol des del 2015. Consta en dos procediments de reclamació de deutes d'una entitat de crèdit (2025)." },
+    'mat:2196HAT': { tipus: 'registre', font: 'DGT · consulta de matrícula', titol: 'Informe de titularitat · 2196 HAT',
       text: "Seat León blanc · Titular: Núria Vidal Ferrer · C/ de les Joies, 5, Moià." },
 
     ev_lab_restes: { tipus: 'laboratori', font: 'Laboratori · policia científica', titol: 'Informe de laboratori · restes del carril',
@@ -102,7 +102,7 @@ window.CASE = {
 
   telefon: {
     nom: 'Mòbil del Ramon', desc: 'Trobat a la butxaca del mallot · codi facilitat per la filla',
-    contactes: ['Núria · 659 301 774', 'Sergi botiga · 638 214 590', 'Ferros Bages · 938 730 215', 'Colla BTT Moianès · 676 410 882'],
+    contactes: ['Núria · 555 301 774', 'Sergi botiga · 555 214 590', 'Ferros Bages · 555 730 215', 'Colla BTT Moianès · 555 410 882'],
     fils: [
       { amb: 'Sergi botiga', missatges: [
         { de: 'Sergi botiga', hora: 'dj 05/11 · 09:02', text: 'Ha arribat la comanda de Ferros Bages. Falta un palet, ja els he trucat.' },
@@ -143,7 +143,7 @@ window.CASE = {
     '07': [ { t: '07:09', card: 'ev_cam_0712' }, { t: '07:12', card: 'ev_cam_0712' }, { t: '07:13', card: 'ev_cam_toni' },
             { t: '07:24', card: 'ev_cam_0724' }, { t: '07:27', card: 'ev_cam_toni' }, { t: '07:35', card: 'cam_0735' } ],
   } },
-  matricules: { '8830JNF': 'ev_titular_8830', '4471KLM': 'titular_4471', '2196HZT': 'mat:2196HZT' },
+  matricules: { '8830JAF': 'ev_titular_8830', '4471KAM': 'titular_4471', '2196HAT': 'mat:2196HAT' },
   laboratori: { ev_restes: 'ev_lab_restes' },
 
   // What you can try to prove. Senzill: each appears when a card that makes it thinkable reaches the board.
@@ -173,7 +173,7 @@ window.CASE = {
       opcionals: ['ev_bici', 'ev_lab_restes'],
       textAmb: { ev_bici: "El ciclocomputador de la bicicleta s'atura a les 07:18, entre les dues passades.", ev_lab_restes: "Segons el laboratori, l'òptica és del far davanter dret d'un Toyota C-HR." },
       titol: "El C-HR gris que passa cap a Sant Quirze a les 07:12 torna a les 07:24 amb un far menys",
-      text: "07:12: un Toyota C-HR gris, matrícula 8830 JNF, passa per la benzinera cap a Sant Quirze amb els dos fars encesos. 07:24: un Toyota C-HR gris torna cap al poble amb només el far esquerre encès. Al revolt hi ha fragments de l'òptica d'un far i un tros de para-xocs gris metal·litzat de Toyota." },
+      text: "07:12: un Toyota C-HR gris, matrícula 8830 JAF, passa per la benzinera cap a Sant Quirze amb els dos fars encesos. 07:24: un Toyota C-HR gris torna cap al poble amb només el far esquerre encès. Al revolt hi ha fragments de l'òptica d'un far i un tros de para-xocs gris metal·litzat de Toyota." },
     { id: 'f_titular', hipotesi: 'h_qui', nivell: 2,
       peces: [ { alt: ['ev_cam_0712', 'f_cotxe'], falta: 'quin cotxe va passar cap al revolt' },
                { alt: ['ev_titular_8830', 'fitxa:sergi'], falta: 'saber a nom de qui està la matrícula' },
@@ -181,18 +181,18 @@ window.CASE = {
       opcionals: ['ev_cam_0724', 'ev_bici'],
       textAmb: { ev_cam_0724: 'A les 07:24 un Toyota C-HR gris torna cap al poble amb un sol far encès.' },
       titol: 'El Toyota C-HR gris que passa cap a Sant Quirze a les 07:12 és de Sergi Pujades',
-      text: "A les 07:12, tres minuts després del ciclista, el Toyota C-HR gris 8830 JNF passa per la benzinera en direcció a Sant Quirze. Al revolt hi ha fragments de l'òptica d'un far i un tros de para-xocs gris metal·litzat de Toyota. Titular del 8830 JNF: Sergi Pujades Casals, C/ del Prat, 9, Castellterçol." },
+      text: "A les 07:12, tres minuts després del ciclista, el Toyota C-HR gris 8830 JAF passa per la benzinera en direcció a Sant Quirze. Al revolt hi ha fragments de l'òptica d'un far i un tros de para-xocs gris metal·litzat de Toyota. Titular del 8830 JAF: Sergi Pujades Casals, C/ del Prat, 9, Castellterçol." },
     { id: 'f_descart', hipotesi: 'h_descartat', nivell: 2, pistaFalsa: true,
       peces: [ { alt: ['ev_cam_toni'], falta: "on era l'altre vehicle aquell matí" },
                { alt: ['ev_bici', 'f_atropellament'], falta: "saber a quina hora va passar l'atropellament" } ],
       opcionals: ['fitxa:toni', 'titular_4471', 'ev_decl_nuria', 'ev_atestat', 'f_cotxe', 'ev_cam_0724', 'ev_cam_0712'],
       textAmb: { 'fitxa:toni': "El RAV4 és de Toni Garriga, el veí de l'hort del costat del Ramon, amb una denúncia del setembre per agressió lleu.",
-                 titular_4471: 'El RAV4 4471 KLM és de Toni Garriga Soler.',
+                 titular_4471: 'El RAV4 4471 KAM és de Toni Garriga Soler.',
                  ev_decl_nuria: "Segons la filla, al setembre el veí havia agafat el Ramon pel coll per la tanca de l'hort.",
                  ev_atestat: 'El revolt és a 3,5 km de la benzinera.',
                  ev_cam_0724: 'Mentrestant, a les 07:24, un Toyota C-HR gris passa per davant de la benzinera cap al poble.' },
-      titol: 'El RAV4 gris 4471 KLM és al sortidor de la benzinera quan s\'atura la bicicleta',
-      text: "Un Toyota RAV4 gris, matrícula 4471 KLM, s'atura al sortidor 2 de la benzinera a les 07:13 i en surt a les 07:27 en direcció a Moià; el conductor reposta i entra a la botiga. El ciclocomputador s'atura a les 07:18." },
+      titol: 'El RAV4 gris 4471 KAM és al sortidor de la benzinera quan s\'atura la bicicleta',
+      text: "Un Toyota RAV4 gris, matrícula 4471 KAM, s'atura al sortidor 2 de la benzinera a les 07:13 i en surt a les 07:27 en direcció a Moià; el conductor reposta i entra a la botiga. El ciclocomputador s'atura a les 07:18." },
     { id: 'f_motiu', hipotesi: 'h_motiu', nivell: 1,
       peces: [ { alt: ['ev_msg_caixa'], falta: 'què li va escriure el Ramon al contacte de la botiga' },
                { alt: ['ev_foto_caixa'], falta: 'saber què no quadrava a les caixes' },
@@ -200,7 +200,7 @@ window.CASE = {
       opcionals: ['f_titular', 'tel:s:5', 'tel:c:0'],
       textAmb: { ev_decl_sergi_be: "Interrogat, el Sergi diu: «Fa onze anys que li porto la ferreteria. Amb el Ramon, cap problema: dissabte vam tancar com sempre.»",
                  'fitxa:sergi': "A la fitxa policial, Sergi Pujades consta com a encarregat de la Ferreteria Vidal des del 2015, amb dos procediments de reclamació de deutes (2025).",
-                 f_titular: 'El Toyota C-HR 8830 JNF que passa diumenge darrere del ciclista és seu.',
+                 f_titular: 'El Toyota C-HR 8830 JAF que passa diumenge darrere del ciclista és seu.',
                  'tel:s:5': "«Sergi botiga» respon a les 20:52: «Ho puc explicar. Deixa'm parlar-te, si us plau.»" },
       titol: 'El Ramon demanava explicacions al Sergi pels 6.300 € que faltaven de la caixa',
       text: "Dissabte a les 19:52 el Ramon desa una captura de la banca mòbil amb els comptes d'octubre: efectiu dels tiquets, 18.420 €; ingressat al banc, 12.120 €; diferència, 6.300 €; al marge, «S.?» i «Dilluns, o Mossos». A les 20:40 escriu a «Sergi botiga»: «He repassat les caixes d'octubre. No quadren. Dilluns en parlem, o ho haurà de mirar algú altre.»" },
@@ -212,7 +212,7 @@ window.CASE = {
       opcionals: ['ev_cam_0724', 'f_atropellament', 'ev_bici'],
       textAmb: { ev_bici: 'El ciclocomputador comença el recorregut a les 07:06.' },
       titol: 'El Sergi sabia que el Ramon sortiria a les 7, i el seu C-HR el segueix',
-      text: "Divendres a les 19:15 el Ramon escriu a «Sergi botiga», que és Sergi Pujades: «Diumenge faig la volta de sempre amb la bici. A les 7 ja seré fora.» Diumenge, el ciclista passa per la benzinera a les 07:09 cap a Sant Quirze i, a les 07:12, el Toyota C-HR gris 8830 JNF, del Sergi, hi passa darrere en la mateixa direcció." },
+      text: "Divendres a les 19:15 el Ramon escriu a «Sergi botiga», que és Sergi Pujades: «Diumenge faig la volta de sempre amb la bici. A les 7 ja seré fora.» Diumenge, el ciclista passa per la benzinera a les 07:09 cap a Sant Quirze i, a les 07:12, el Toyota C-HR gris 8830 JAF, del Sergi, hi passa darrere en la mateixa direcció." },
     { id: 'f_mentida', hipotesi: 'h_versio', nivell: 2, vies: [
       { peces: [ { alt: ['ev_decl_sergi_casa'], falta: "què diu ell d'aquell matí" },
                  { alt: ['ev_cam_0712', 'f_cotxe', 'f_titular'], falta: 'què va enregistrar la càmera aquell matí' },
@@ -220,7 +220,7 @@ window.CASE = {
         opcionals: ['ev_cam_0724', 'ev_lab_restes', 'ev_restes', 'f_atropellament', 'f_cotxe'],
         textAmb: { ev_cam_0724: 'A les 07:24 un Toyota C-HR gris torna cap al poble amb un sol far encès.', ev_lab_restes: "Al revolt hi ha fragments del far davanter dret d'un Toyota C-HR." },
         titol: 'La declaració del Sergi xoca amb la càmera de les 07:12',
-        text: "Sobre diumenge al matí, el Sergi declara: «A casa, dormint. El cotxe no es va moure del garatge fins al migdia. Té el far dret rebentat: divendres vaig tocar una columna al pàrquing del súper de Moià.» A les 07:12, però, la càmera de la benzinera enregistra el seu Toyota C-HR 8830 JNF cap a Sant Quirze, amb els dos fars encesos." },
+        text: "Sobre diumenge al matí, el Sergi declara: «A casa, dormint. El cotxe no es va moure del garatge fins al migdia. Té el far dret rebentat: divendres vaig tocar una columna al pàrquing del súper de Moià.» A les 07:12, però, la càmera de la benzinera enregistra el seu Toyota C-HR 8830 JAF cap a Sant Quirze, amb els dos fars encesos." },
       { peces: [ { alt: ['ev_decl_sergi_be'], falta: 'què diu ell de la relació amb el Ramon' },
                  { alt: ['ev_msg_caixa', 'f_motiu'], falta: "què li va escriure el Ramon aquells dies" } ],
         opcionals: ['fitxa:sergi', 'tel:s:5'],
@@ -233,7 +233,7 @@ window.CASE = {
       opcionals: ['f_mentida', 'f_cotxe', 'f_atropellament', 'ev_cam_0724', 'ev_msg_caixa', 'ev_msg_ruta', 'ev_titular_8830', 'ev_foto_caixa'],
       textAmb: { ev_cam_0724: 'A les 07:24 el C-HR torna cap al poble amb un sol far.', f_mentida: "I el que el Sergi va declarar no s'aguanta." },
       titol: 'El Sergi va envestir el Ramon amb el seu Toyota per evitar que el denunciés pels 6.300 €',
-      text: "Qui: Sergi Pujades, que porta la ferreteria del Ramon, amb el seu Toyota C-HR 8830 JNF. Per què: a la caixa d'octubre falten 6.300 €; dissabte el Ramon n'hi demana explicacions per a dilluns i al banc anota «Dilluns, o Mossos». Com: sabia que diumenge a les 7 el Ramon sortiria amb la bici; a les 07:12 el Toyota del Sergi passa per la benzinera darrere seu. Al revolt hi queden fragments del far i del para-xocs." },
+      text: "Qui: Sergi Pujades, que porta la ferreteria del Ramon, amb el seu Toyota C-HR 8830 JAF. Per què: a la caixa d'octubre falten 6.300 €; dissabte el Ramon n'hi demana explicacions per a dilluns i al banc anota «Dilluns, o Mossos». Com: sabia que diumenge a les 7 el Ramon sortiria amb la bici; a les 07:12 el Toyota del Sergi passa per la benzinera darrere seu. Al revolt hi queden fragments del far i del para-xocs." },
   ],
 
   objectius: [
@@ -246,7 +246,7 @@ window.CASE = {
       eines: ['cerca:', 'rec:', 'mat:'], eines_buit: 'Busca dades en vermell a les fitxes: un lloc o una matrícula obren eines noves.',
       pistes: [ "Algú altre va passar per aquella carretera de bon matí. Qui ho podria haver enregistrat? A l'atestat, clica «Benzinera de Castellterçol» i, a «Eines», busca-hi càmeres. (Si l'atestat és dins d'una deducció, obre-la.)",
                 "A la gravació de les 7, arrossega la barra i congela la imatge quan passin cotxes: n'hi ha un que va cap al revolt i un que en torna. Obre la fitxa de les 07:12, clica la matrícula en vermell i consulta-la a «Eines».",
-                "«De qui és el cotxe»: la fitxa de la càmera de les 07:12 (o la deducció dels dos passos), l'informe de titularitat del 8830 JNF i el que va quedar al revolt." ] },
+                "«De qui és el cotxe»: la fitxa de la càmera de les 07:12 (o la deducció dels dos passos), l'informe de titularitat del 8830 JAF i el que va quedar al revolt." ] },
     { id: 'o3', titol: 'Esbrina per què', fet: [['f_motiu', 'f_cas']], obre: ['telefon:ramon', 'intg:sergi'],
       eines: ['tel:', 'intg:sergi', 'fitxa:sergi'], eines_buit: 'Busca dades en vermell a les fitxes: un telèfon o un nom obren eines noves.',
       pistes: [ "A l'atestat, clica «el mòbil de la víctima», i a l'informe de titularitat, el nom del titular (si són dins d'una deducció, obre-la). Després, a «Eines», bolca el mòbil i interroga'l. Llegeix què es deien els dies abans.",

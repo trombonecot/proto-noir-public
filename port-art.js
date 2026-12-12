@@ -12,18 +12,18 @@ const portImg = name => (typeof THREE_D === 'undefined' || THREE_D) && RENDER_IM
 // car: [sprite, centre x, ground y, width, plate, drift]; person: [sprite, centre x, ground y, height, '', drift]
 // drift is how far it moves per minute of tape
 const PORT_FRAMES = {
-  'moll-2214': { bg: 'moll', items: [['bmw_r', 560, 425, 335, '1109 LDS', 170]] },
-  'moll-2306': { bg: 'moll', items: [['bmw_l', 480, 425, 335, '1109 LDS', -170]] },
+  'moll-2214': { bg: 'moll', items: [['bmw_r', 560, 425, 335, '1109 LAS', 170]] },
+  'moll-2306': { bg: 'moll', items: [['bmw_l', 480, 425, 335, '1109 LAS', -170]] },
   'moll-2329': { bg: 'moll', items: [['alex', 395, 358, 158, '', 22]] },
-  'moll-2341': { bg: 'moll', items: [['seat_r', 190, 434, 340, '4821 KLM', 0], ['killer', 465, 368, 164, '', 22]] },
-  'benzinera-1808': { bg: 'benzinera', items: [['seat_r', 230, 412, 345, '4821 KLM', 0], ['killer', 440, 392, 160, '', 10]] },
-  'benzinera-1811': { bg: 'benzinera', items: [['seat_r', 195, 412, 335, '4821 KLM', 0], ['killer', 400, 385, 150, '', 14], ['audi_l', 605, 420, 345, '5512 GTR', 0]] },
+  'moll-2341': { bg: 'moll', items: [['seat_r', 190, 434, 340, '4821 KAM', 0], ['killer', 465, 368, 164, '', 22]] },
+  'benzinera-1808': { bg: 'benzinera', items: [['seat_r', 230, 412, 345, '4821 KAM', 0], ['killer', 440, 392, 160, '', 10]] },
+  'benzinera-1811': { bg: 'benzinera', items: [['seat_r', 195, 412, 335, '4821 KAM', 0], ['killer', 400, 385, 150, '', 14], ['audi_l', 605, 420, 345, '5512 GAR', 0]] },
   'placa-2103': { bg: 'placa', items: [['killer', 225, 402, 172, '', 28]] },
   'placa-2352': { bg: 'placa', items: [['killer', 455, 372, 146, '', 4, 'phone']] }, // in the booth, calling
-  'casino-2010': { bg: 'casino', items: [['tesla_r', 230, 415, 315, '7390 HBF', 0], ['golf_l', 575, 412, 295, '2266 JNC', 0]] },
-  'casino-2710': { bg: 'casino', items: [['golf_l', 570, 412, 295, '2266 JNC', 0]] },
-  'casino-0311': { bg: 'casino', items: [['golf_l', 400, 418, 300, '2266 JNC', 0]] },
-  'casino-1011': { bg: 'casino', items: [['golf_l', 540, 408, 290, '2266 JNC', 0]] },
+  'casino-2010': { bg: 'casino', items: [['tesla_r', 230, 415, 315, '7390 HAF', 0], ['golf_l', 575, 412, 295, '2266 JAC', 0]] },
+  'casino-2710': { bg: 'casino', items: [['golf_l', 570, 412, 295, '2266 JAC', 0]] },
+  'casino-0311': { bg: 'casino', items: [['golf_l', 400, 418, 300, '2266 JAC', 0]] },
+  'casino-1011': { bg: 'casino', items: [['golf_l', 540, 408, 290, '2266 JAC', 0]] },
 };
 // which thing in the frame each card is about
 const PORT_FOCUS = { ev_foto_executor: 1, ev_cotxe_gtr: 2, ev_matricula_marc: 1 };
