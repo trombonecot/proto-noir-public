@@ -50,9 +50,9 @@ const PORT_PROU = {
 // What each objective opens, and which tools serve it.
 const PORT_OBJECTIUS = {
   o1: { obre: ['cam:escena', 'intg:detingut', 'intg:laia'], eines: ['cerca:escena', 'rec:moll'],
-    eines_buit: 'Llegeix les fitxes del tauler i clica les dades subratllades.' },
+    eines_buit: 'Llegeix les fitxes del tauler i clica les dades en vermell.' },
   o2: { obre: ['cam:benzinera', 'cam:drassana'], eines: ['fitxa:detingut', 'cerca:escena', 'rec:moll', 'mat:'],
-    eines_buit: 'Busca dades subratllades a les fitxes: un lloc o una matrícula obren eines noves.' },
+    eines_buit: 'Busca dades en vermell a les fitxes: un lloc o una matrícula obren eines noves.' },
   o3: { obre: [], eines: ['cerca:benzinera', 'rec:benzinera', 'cerca:drassana', 'rec:drassana', 'mat:'],
     eines_buit: 'Els rebuts del detingut diuen on va ser aquella tarda: clica el nom del lloc.' },
   o4: { obre: ['intg:roure', 'lab'], eines: ['lab:ev_sobre', 'mat:5512', 'fitxa:roure', 'intg:roure'],
@@ -65,7 +65,7 @@ const PORT_OBJECTIUS = {
 };
 // The author's hints, rewritten only where they name a screen this game does not have
 const PORT_PISTES = {
-  o1: ['Gira les fitxes del tauler i clica les dades subratllades.',
+  o1: ['Gira les fitxes del tauler i clica les dades en vermell.',
     "El rellotge et dona una hora. A «Eines», busca càmeres al moll i mira la gravació d'aquella hora; després prova «Quan i on va morir l'Àlex».",
     "Obre la gravació del moll de les 23 h i congela la imatge de les 23:41. A «Quan i on va morir l'Àlex», posa-hi el rellotge i la figura de la jaqueta fosca."],
   o3: ["Els rebuts del detingut diuen on va ser aquella tarda.",

@@ -37,6 +37,8 @@
 <script src="search.js"></script>
 <script src="travel.js"></script>
 <script src="taula.js"></script>
+<script src="resolt.js"></script>
+<script src="ajustos.js"></script>
 <script src="music.js"></script>
 <script>
 'use strict';
@@ -120,13 +122,15 @@ let audio = null, muted = false;
 function startAudio() {
   if (!audio) {
     const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
-    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    const out = ac.createGain(); out.gain.value = outGain();
     out.connect(ac.destination); audio = { ac, out };
   }
   music.start();
   if (audio.ac.state === 'suspended') audio.ac.resume();
 }
-function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+const outGain = () => muted || !settings.sfx ? 0 : tune.volume * settings.sfxVol;    // the sound effects; the music has its own volume
+function applyAudio() { if (audio) audio.out.gain.value = outGain(); }
+function setMuted(m) { muted = m; applyAudio(); }
 addEventListener('tune', () => setMuted(muted));
 function tone(freq, dur, type = 'square', vol = 0.3, delay = 0, slide = 0) {
   if (!audio || muted) return;
@@ -253,7 +257,7 @@ function reset() {
     obj: -1, hints: {}, hintsUsed: 0, wrong: 0, checks: 0, tutorial: 0,
     accuse: { who: null, motive: null, pieces: [] }, acusat: false, ending: null, drag: null, ptr: null,
     pendingStart: true,
-    boughtAt: -9, toolSeen: new Set(), toolNew: new Set(), moveOn: null, interview: {}, phone: { app: 'home', thread: 0, photo: 0, loadedAt: null }, cam: {}, camFlash: -9, lab: { tried: [], solved: false }, scrub: null, filedTip: false,
+    boughtAt: -9, toolSeen: new Set(), toolNew: new Set(), moveOn: null, resolt: null, interview: {}, phone: { app: 'home', thread: 0, photo: 0, loadedAt: null }, cam: {}, camFlash: -9, lab: { tried: [], solved: false }, scrub: null, filedTip: false,
     phones: {}, labs: {}, scroll: {}, at: null, totes: params.get('taula') === 'totes', inside: false, going: null, arrived: null, search: null,
   };
   for (const h of C.hipotesis) if (!h.apareix) addHyp(h.id, true);
@@ -493,6 +497,7 @@ function checkHyp(h) {
   state.reply[h] = { s: msg, kind: 'bad', t0: state.t };
 }
 function prove(c, v, P, h) {
+  const objBefore = state.obj;
   const amb = v.textAmb || {};
   const extra = P.filter(p => amb[p]).map(p => amb[p]);
   const d = { tipus: 'deduccio', font: `Deducció · ${hypDef(h).nom}`, titol: v.titol || c.titol, text: [v.text || c.text, ...extra].join(' '), nivell: c.nivell, pistaFalsa: !!c.pistaFalsa };
@@ -514,6 +519,7 @@ function prove(c, v, P, h) {
     toast(who ? `Nova persona a l'expedient: ${who.nom}.` : "Hi ha una línia d'investigació nova.", 'good');
   }
   updateObjectives();
+  queueResolt(c, d, h, objBefore);   // the animated title and the «what now» window, when the stamp has landed
 }
 function addPiece(h, id) {
   if (!state.hyps.includes(h)) return;
@@ -1336,7 +1342,7 @@ function closeBtn(x, y) { btn(x, y, 96, 30, 'Tancar', () => { state.overlay = nu
 function drawOverlay() {
   const O = state.overlay; if (!O) return;
   ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(0, 0, W, H);
-  zone({ x: 0, y: 0, w: W, h: H, quiet: true, click: () => { if (O.kind === 'briefing') startCase(); else if (state.t - O.t0 > 0.3) state.overlay = null; } });
+  zone({ x: 0, y: 0, w: W, h: H, quiet: true, click: () => { if (O.kind === 'briefing') startCase(); else if (O.kind === 'resolt') { if (!O.p2 && state.t - O.t0 > 0.3) resoltNext(); } else if (state.t - O.t0 > 0.3) state.overlay = null; } });
   if (O.kind === 'briefing') return drawBriefing();
   if (O.kind === 'reader') return drawReader(O.id);
   if (O.kind === 'interrog') return drawInterrog(O.who);
@@ -1344,6 +1350,7 @@ function drawOverlay() {
   if (O.kind === 'camera') return drawCamera(O.h);
   if (O.kind === 'lab') return drawLab();
   if (O.kind === 'hint') return drawHint(O.o);
+  if (O.kind === 'resolt') return drawResolt(O);
   if (O.kind === 'bin') return drawBinList();
   if (O.kind === 'map') { state.overlay = null; return; } // a save from the first trial of the map
 }
@@ -1511,6 +1518,7 @@ const onPage = p => ({ x: p.x - endShift(), y: p.y });
 const END_MENU = { x: 364, y: 620, w: 160, h: 36 };
 const PAUSE_MENU = { x: 540, y: 450, w: 200, h: 40 };
 const PAUSE_NEW = { x: 540, y: 502, w: 200, h: 40 };
+const PAUSE_CFG = { x: 540, y: 554, w: 200, h: 40 };
 let pauseDown = false; // resume needs a click that started on the pause screen
 function pause() { state.drag = state.ptr = state.scrub = null; pauseDown = false; scene = 'pause'; }
 
@@ -1530,15 +1538,18 @@ const scenes = {
     },
   },
   title: menuScene, // menu.js
+  config: configScene, // ajustos.js
   play: {
     update(dt) {
       if (pressed('KeyP')) { pause(); return; }
       state.t += dt; state.real += dt;
       if (state.tab !== 'tools') state.toolNew.clear(); // «NOU» lasts for the visit that first showed it
       if (state.moveOn && state.t >= state.moveOn.at) moveOnNow();
+      tickResolt();
       state.shownMin += (state.caseMin - state.shownMin) * Math.min(1, dt / tune.clock_roll_s * 4);
       if (Math.abs(state.caseMin - state.shownMin) < 0.5) state.shownMin = state.caseMin;
       if (MAPA && state.going) { state.shownMin = state.going.start; if (pressed('Escape') || pressed('Enter') || pressed('Space')) endTravel(); handlePointer(); return; } // on the road
+      if (state.overlay && state.overlay.kind === 'resolt' && (pressed('Enter') || pressed('Space') || pressed('Escape'))) { resoltNext(); hit.delete('Enter'); hit.delete('Space'); hit.delete('Escape'); }
       if (pressed('Escape')) { if (state.overlay && state.overlay.kind === 'briefing') startCase(); else if (state.overlay) state.overlay = null; else if (state.folder) state.folder = null; else if (state.tab === 'acc') state.tab = 'hyp'; else if (MAPA && state.tab === 'tools' && !state.inside && state.at) arrive(state.at); }
       if (pressed('Enter') && state.overlay && state.overlay.kind === 'briefing') startCase();
       if (!state.overlay && !state.drag) { if (pressed('Digit1')) state.tab = 'hyp'; if (pressed('Digit2')) { if (MAPA && state.at) arrive(state.at); else { state.tab = 'tools'; state.inside = false; state.going = null; } } if (pressed('Digit3')) state.tab = 'file'; if (pressed('KeyH')) useHint(); if (pressed('KeyF')) cycleFolder(); }
@@ -1556,9 +1567,9 @@ const scenes = {
   pause: {
     update() {
       if (pressed('KeyP') || pressed('Escape')) scene = 'play';
-      for (const ev of inputQ.splice(0)) { if (ev.t === 'down') pauseDown = true; else if (ev.t === 'up' && pauseDown) { if (inBox(PAUSE_MENU, ev)) toMenu(); else if (inBox(PAUSE_NEW, ev)) { askNewCase(); if (scene === 'pause') pauseDown = false; } else scene = 'play'; return; } }
+      for (const ev of inputQ.splice(0)) { if (ev.t === 'down') pauseDown = true; else if (ev.t === 'up' && pauseDown) { if (inBox(PAUSE_MENU, ev)) toMenu(); else if (inBox(PAUSE_CFG, ev)) openConfig('pause'); else if (inBox(PAUSE_NEW, ev)) { askNewCase(); if (scene === 'pause') pauseDown = false; } else scene = 'play'; return; } }
     },
-    draw() { scenes.play.draw(); ctx.fillStyle = 'rgba(0,0,0,0.86)'; ctx.fillRect(0, 0, W, H); ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.5; photo('gotes', 0, 0, W, H); ctx.restore(); rain(0, 0, W, H, 120, clock.now(), 0.16); slab('EN PAUSA', W / 2, H / 2 - 70, 56, { pad: 28, skew: 12, align: 'center' }); text('Fes clic o prem P per continuar', W / 2, H / 2 + 52, 21, PAPER, 'center', SANS); btn(PAUSE_MENU.x, PAUSE_MENU.y, PAUSE_MENU.w, PAUSE_MENU.h, 'Menú principal', () => {}, INK, PAPER, false, 13); btn(PAUSE_NEW.x, PAUSE_NEW.y, PAUSE_NEW.w, PAUSE_NEW.h, sureAboutNew() ? 'Segur? Clica-hi' : 'Comença de nou', () => {}, sureAboutNew() ? RED : INK, sureAboutNew() ? '#ffffff' : PAPER, false, 13); canvas.style.cursor = 'pointer'; },
+    draw() { scenes.play.draw(); ctx.fillStyle = 'rgba(0,0,0,0.86)'; ctx.fillRect(0, 0, W, H); ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.5; photo('gotes', 0, 0, W, H); ctx.restore(); rain(0, 0, W, H, 120, clock.now(), 0.16); slab('EN PAUSA', W / 2, H / 2 - 70, 56, { pad: 28, skew: 12, align: 'center' }); text('Fes clic o prem P per continuar', W / 2, H / 2 + 52, 21, PAPER, 'center', SANS); btn(PAUSE_MENU.x, PAUSE_MENU.y, PAUSE_MENU.w, PAUSE_MENU.h, 'Menú principal', () => {}, INK, PAPER, false, 13); btn(PAUSE_NEW.x, PAUSE_NEW.y, PAUSE_NEW.w, PAUSE_NEW.h, sureAboutNew() ? 'Segur? Clica-hi' : 'Comença de nou', () => {}, sureAboutNew() ? RED : INK, sureAboutNew() ? '#ffffff' : PAPER, false, 13); btn(PAUSE_CFG.x, PAUSE_CFG.y, PAUSE_CFG.w, PAUSE_CFG.h, 'Configuració', () => {}, INK, PAPER, false, 13); canvas.style.cursor = 'pointer'; },
   },
   results: {
     update(dt) {

@@ -11,18 +11,8 @@
 // (travel.js).
 'use strict';
 
-const MAP_KEY = 'el-revolt-del-moli:mapa';
-const MAPA = (() => {
-  const q = new URLSearchParams(location.search).get('mapa');
-  if (q !== null) return q === '1';
-  try { return localStorage.getItem(MAP_KEY) === '1'; } catch (e) { return false; }
-})();
-/** Switches the map version on or off and reloads the same case. */
-function toggleMap() {
-  save();
-  try { localStorage.setItem(MAP_KEY, MAPA ? '0' : '1'); } catch (e) { /* the address says it too */ }
-  location.href = location.pathname + `?cas=${CASE_ID}&mapa=${MAPA ? 0 : 1}`;
-}
+// The map is the way to play, not an option. `?mapa=0` is left for the checks: it gives the question-table version.
+const MAPA = new URLSearchParams(location.search).get('mapa') !== '0';
 /** Where to look for more, for the lines of text that send the player there. */
 const lookWhere = () => MAPA ? 'als llocs del cas' : 'a «Eines»';
 

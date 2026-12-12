@@ -101,8 +101,7 @@ const menuScene = {
     drawOpenCase();
     drawCaseCard(0, 'moli'); drawCaseCard(1, 'port'); drawClosedFile(2); drawClosedFile(3);
     CONTROLS.forEach((c, i) => { ctx.fillStyle = GREY; ctx.fillRect(72, 582 + i * 26, 6, 6); text(c, 90, 585 + i * 26, 14, GREY, 'left', SANS); });
-    btn(W - 162, 40, 122, 36, muted ? 'So: no' : 'So: sí', () => setMuted(!muted), INK, PAPER, false, 12);
-    btn(W - 362, 40, 184, 36, MAPA ? 'Amb mapa: sí' : 'Amb mapa: no', toggleMap, MAPA ? RED : INK, MAPA ? '#ffffff' : PAPER, false, 12);
+    btn(W - 222, 40, 182, 36, 'Configuració', () => openConfig('title'), INK, PAPER, false, 12);
     if (music.waiting) { ctx.save(); ctx.globalAlpha = 0.75 + 0.25 * Math.sin(t * 3); text('♪  Clica o prem una tecla per activar la música', 70, 548, 15, PAPER, 'left', SANS, 'bold'); ctx.restore(); }
     text("Mapes © col·laboradors d'OpenStreetMap (ODbL) · Música: Ruskerdax, iamoneabe i Pro Sensory (CC0)", 70, 704, 11, GREY, 'left', SANS);
     vignette(0.35); filmGrain(t);

@@ -79,5 +79,8 @@ window.CONFIG = {
   resolve_s: { value: 2.4, min: 0.5, max: 6, step: 0.1 },       // a proven question stays open this long, then moves to «Resoltes»
   file_delay_s: { value: 1.4, min: 0, max: 4, step: 0.2 },      // after DEMOSTRAT, before the evidence slides inside
   volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
+  resolt_modal: { value: 1, min: 0, max: 1, step: 1 },           // 1: after a deduction, an animated title and a «what now» window
+  resolt_delay_s: { value: 2.4, min: 0.5, max: 6, step: 0.1 },    // after the stamp lands on the board, before the title
+  resolt_title_s: { value: 3.4, min: 1, max: 8, step: 0.2 },      // how long the animated title stays before the window
   music_volume: { value: 0.8, min: 0, max: 1, step: 0.05 },     // the jazz tracks under everything (they are already levelled to one loudness)
 };

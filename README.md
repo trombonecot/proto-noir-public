@@ -4,7 +4,7 @@ Prototip jugable de detectius en blanc i negre: **El revolt del Molí** i **Nit 
 Reuneix proves, llegeix-les, interroga i demostra qui és el culpable.
 
 Obre `index.html` en un navegador (funciona sense connexió) o serveix la carpeta com a web estàtica (Netlify, GitHub Pages…).
-Controls: clic a les fitxes, arrossegar-les a les hipòtesis, F carpetes, P pausa, M silencia la música, N canvia de pista.
+Controls: clic a les fitxes, arrossegar-les a les hipòtesis, F carpetes, P pausa, M silencia el so, N canvia de pista; al menú i a la pausa hi ha la Configuració (música i efectes).
 
 ## Crèdits i llicències
 
