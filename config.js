@@ -82,5 +82,6 @@ window.CONFIG = {
   resolt_modal: { value: 1, min: 0, max: 1, step: 1 },           // 1: after a deduction, an animated title and a «what now» window
   resolt_delay_s: { value: 2.4, min: 0.5, max: 6, step: 0.1 },    // after the stamp lands on the board, before the title
   resolt_title_s: { value: 3.4, min: 1, max: 8, step: 0.2 },      // how long the animated title stays before the window
+  end_star_s: { value: 0.5, min: 0.2, max: 1.2, step: 0.05 },       // seconds between one star and the next on the ending paper
   music_volume: { value: 0.8, min: 0, max: 1, step: 0.05 },     // the jazz tracks under everything (they are already levelled to one loudness)
 };
